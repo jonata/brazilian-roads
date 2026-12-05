@@ -1,7 +1,7 @@
 // Vehicle visuals: procedural stylized models per shape (or a cleaned GLB), plus damage visuals.
 import * as THREE from 'three';
 import { box, cyl, sphere, mat, ladderRack } from '../world/props.js';
-import { vehicleDims } from './carPhysics.js';
+import { vehicleDims, groundClearance } from './carPhysics.js';
 import { createCharacter } from '../world/characters.js';
 
 const glass = () => new THREE.MeshPhysicalMaterial({ color: 0x0a0e12, metalness: 0, roughness: 0.03, ior: 1.5, specularIntensity: 1, envMapIntensity: 1.5 });
@@ -366,21 +366,24 @@ export class CarModel {
     scene.scale.setScalar(s);
     const bb2 = new THREE.Box3().setFromObject(scene);
     const c = bb2.getCenter(new THREE.Vector3());
+    // tyres on the ground: at rest the chassis bottom (−hgt/2) floats `clearance` above it
+    const ground = -this.d.hgt / 2 - groundClearance(this.def);
+    const h = bb2.max.y - bb2.min.y;
     scene.position.sub(c);
-    scene.position.y += (bb2.max.y - bb2.min.y) / 2 - this.d.hgt / 2;
+    scene.position.y += ground + h / 2;
     // hide the whole procedural body, driver included (models differ in seat height); the Uno's
-    // ladder and the lamps stay, the lamps only while lit, as a glow over the model's own housings
+    // ladder and the lamps stay, the lamps only at night, as a glow over the model's own housings
     this.glb = true;
     const lamps = new Set([...this.lights.front, ...this.lights.rear]);
     for (const o of this.body.children) if (!o.userData.keepWithGLB && !lamps.has(o)) o.visible = false;
     for (const l of lamps) { l.scale.set(0.8, 0.8, 0.2); l.visible = false; }
-    // the model's roof sits at (height − hgt/2) in body space: rest the ladder rack on it
-    const roof = bb2.max.y - bb2.min.y - this.d.hgt / 2;
+    // rest the ladder rack on the model's roof
+    const roof = ground + h;
     for (const o of this.body.children) if (o.userData.keepWithGLB) o.position.y = roof + 0.12;
     this.body.add(scene);
-    const found = [];
-    scene.traverse(o => { if (/wheel|tire|tyre|roda|pneu/i.test(o.name) && o.children.length === 0) found.push(o); });
-    if (found.length >= 4) this.wheels.forEach(w => (w.visible = false));
+    // imported cars bring their own wheels, named or not (the pipeline merges unnamed parts per
+    // material), so the procedural ones would show as a second, offset set
+    this.wheels.forEach(w => (w.visible = false));
   }
 
   // --- damage visuals ---
@@ -444,7 +447,7 @@ export class CarModel {
     this.brake = on;
     for (const l of this.lights.rear) {
       if (!l.userData.broken) l.material.emissiveIntensity = on ? (this.night ? 16 : 5) : this.night ? 4 : 0.3;
-      if (this.glb) l.visible = (on || this.night) && !l.userData.broken;
+      if (this.glb) l.visible = this.night && !l.userData.broken;
     }
   }
 

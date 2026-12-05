@@ -1,4 +1,4 @@
-// Screenshots the showroom turntable for a few vehicles. Usage: node tests/e2e/garage.mjs [tag] [ids...]
+// Screenshots the showroom turntable for a few vehicles. Usage: [ANGLE=radians] node tests/e2e/garage.mjs [tag] [ids...]
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 let pw;
@@ -15,7 +15,7 @@ await page.addInitScript(() => localStorage.setItem('edb.settings', JSON.stringi
 await page.goto(process.env.URL || 'http://localhost:5177/');
 await page.waitForSelector('.main-menu', { timeout: 60000 });
 for (const id of ids) {
-  await page.evaluate(async id => { const { VEHICLES } = await import('/src/data/vehicles.js'); await window.__app.showroom.show(VEHICLES.find(v => v.id === id)); window.__app.showroom.t = 0.9; }, id);
+  await page.evaluate(async ([id, t]) => { const { VEHICLES } = await import('/src/data/vehicles.js'); await window.__app.showroom.show(VEHICLES.find(v => v.id === id)); window.__app.showroom.t = t; }, [id, Number(process.env.ANGLE || 0.9)]);
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${out}/garage-${tag}-${id}.png` });
 }

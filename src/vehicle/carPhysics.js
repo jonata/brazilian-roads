@@ -7,6 +7,8 @@ export const GROUP_VEHICLE = 0x0004;
 export const GROUP_DEBRIS = 0x0008;
 export const groups = (member, filter) => (member << 16) | filter;
 
+export function groundClearance(def) { return 0.07 + def.clearance * 0.026; }
+
 export function vehicleDims(def) {
   if (def.kind === 'moto') {
     return { len: 2.0, wid: 0.55, hgt: 0.55, track: 0.32, wheelbase: 1.35, radius: 0.32, wheelW: 0.12 };
@@ -29,7 +31,7 @@ export class CarPhysics {
     const isMoto = def.kind === 'moto';
 
     // Ground clearance: distance from the chassis bottom to flat ground at rest.
-    this.clearance = 0.07 + def.clearance * 0.026;
+    this.clearance = groundClearance(def);
     this.restLength = 0.28;
     this.maxTravel = 0.07 + def.suspension * 0.024;
     // Chassis origin sits at body center. Wheel hard points sit at the chassis bottom.
