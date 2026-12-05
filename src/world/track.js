@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { sampleGrid, roadColumns, terrainColumns } from './groundPhysics.js';
 import { roadTexture, groundTexture, signTexture } from '../gfx/textures.js';
 import { scatter } from '../gfx/bake.js';
+import { asphaltMaps, wettable } from '../gfx/surfaces.js';
 import * as P from './props.js';
+import { naturalTree } from './trees.js';
 import { ROAD_HALF, mulberry32 } from './terrain.js';
 
 const BILLBOARDS = {
@@ -36,7 +38,10 @@ export function buildTrack(scene, terrain, route, quality, lang) {
   const theme = route.theme;
 
   // ---- road ----
-  const roadMat = new THREE.MeshStandardMaterial({ map: roadTexture(), vertexColors: true, roughness: 0.92, metalness: 0 });
+  const asphalt = asphaltMaps();
+  const roadMat = wettable(new THREE.MeshStandardMaterial({ map: roadTexture(), vertexColors: true, roughness: 1, metalness: 0, normalMap: asphalt.normal, roughnessMap: asphalt.rough, normalScale: new THREE.Vector2(0.9, 0.9) }), { macro: 0.18 });
+  // the micro-relief tiles every ~2 m whatever the colour texture does
+  for (const t of [asphalt.normal, asphalt.rough]) t.repeat.set(7, 5);
   const cols = roadColumns(quality.roadStep);
   const dz = quality.roadDz;
   for (let z = terrain.start; z < terrain.end; z += 100) {
@@ -55,7 +60,7 @@ export function buildTrack(scene, terrain, route, quality, lang) {
   // ---- terrain ----
   const kind = theme.roadside === 'sertao' ? 'dirt' : 'grass';
   const gt = groundTexture('#' + new THREE.Color(theme.ground).getHexString(), kind);
-  const terMat = new THREE.MeshStandardMaterial({ map: gt, roughness: 1 });
+  const terMat = wettable(new THREE.MeshStandardMaterial({ map: gt, roughness: 1 }), { puddles: false, macro: 0.55, gloss: 0.45 });
   const tcols = terrainColumns();
   for (let z = terrain.start - 100; z < terrain.end + 100; z += 200) {
     const s = sampleGrid(terrain, z, z + 200, 2.5, tcols, { skipInner: true, sink: 0.02 });
@@ -71,7 +76,7 @@ export function buildTrack(scene, terrain, route, quality, lang) {
   }
 
   // ---- water: floods and fish potholes ----
-  const waterMat = new THREE.MeshStandardMaterial({ color: 0x6f6a4a, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.82 });
+  const waterMat = new THREE.MeshPhysicalMaterial({ color: 0x4a4632, roughness: 0.02, metalness: 0, ior: 1.33, reflectivity: 0.6, transparent: true, opacity: 0.9, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.15, 0.15) });
   for (const seg of terrain.segments.filter(s => s.type === 'flood')) {
     const len = seg.z1 - seg.z0;
     const zm = (seg.z0 + seg.z1) / 2;
@@ -83,7 +88,7 @@ export function buildTrack(scene, terrain, route, quality, lang) {
     seg.waterY = w.position.y;
   }
   for (const f of terrain.features.filter(f => f.water)) {
-    const w = new THREE.Mesh(new THREE.CircleGeometry(f.r * 0.85, 16), new THREE.MeshStandardMaterial({ color: 0x5a6a5a, roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.85 }));
+    const w = new THREE.Mesh(new THREE.CircleGeometry(f.r * 0.85, 16), waterMat);
     w.rotation.x = -Math.PI / 2;
     const x = terrain.cx(f.z) + f.u;
     w.position.set(x, terrain.heightLocal(f.u, f.z) + f.depth * 0.55, f.z);
@@ -122,7 +127,10 @@ export function buildTrack(scene, terrain, route, quality, lang) {
       const p = P.cyl(0.1, 0.13, 8, 0x9a9a9a, 6); p.position.y = 4; pole.add(p);
       const arm = P.box(0.1, 0.1, 1.5, 0x9a9a9a); arm.position.set(0, 7.8, 0.7); pole.add(arm);
       scatter(group, pole, list, { shadows: false });
-    } else scatter(group, P.tree(k), list, { shadows: quality.shadows > 1 });
+    } else {
+      // three shapes per species so the roadside doesn't look copy-pasted
+      for (let v = 0; v < 3; v++) scatter(group, naturalTree(k, v), list.filter((_, j) => j % 3 === v), { shadows: quality.shadows > 1, smooth: true });
+    }
   }
 
   // ---- route signs & billboards ----

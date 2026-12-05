@@ -3,7 +3,7 @@ import R from '@dimforge/rapier3d-compat';
 import './styles.css';
 import { Audio } from './audio/audio.js';
 import { Input } from './input.js';
-import { PRESETS, detectQuality, FpsGovernor } from './quality.js';
+import { PRESETS, detectQuality, FpsGovernor, isMobile } from './quality.js';
 import { HUD } from './ui/hud.js';
 import { Menus } from './ui/menus.js';
 import { Showroom } from './ui/showroom.js';
@@ -62,6 +62,8 @@ class App {
   resolveQuality() {
     const q = this.settings.quality === 'auto' ? detectQuality() : this.settings.quality;
     this.quality = { ...PRESETS[q] };
+    // phones: skip the extra full-screen grading pass on Medium, it costs more than it shows
+    if (isMobile() && q === 'medium') this.quality.grade = false;
   }
 
   applyPixelRatio() {
@@ -195,7 +197,7 @@ class App {
     if (this.mode === 'race' && this.race) {
       if (this.race.state === 'replay') this.race.updateReplay(dt);
       else if (this.race.state !== 'results' || true) this.race.update(dt);
-      this.race.render();
+      this.race.render(dt);
     } else if (this.mode === 'menu') {
       this.showroom.render(dt);
     }

@@ -2,6 +2,9 @@
 // Entities are built lazily as the player approaches and hidden once far behind.
 import * as THREE from 'three';
 import * as P from './props.js';
+import { naturalTree } from './trees.js';
+
+const bananaMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
 import { createCharacter } from './characters.js';
 import { place } from './track.js';
 import { ROAD_HALF, LANE_OFFSET, mulberry32 } from './terrain.js';
@@ -91,7 +94,9 @@ export class Obstacles {
       this.addStatic(sign, f.z, f.u + (f.u > 0 ? -f.r - 0.4 : f.r + 0.4));
     }
     if (s.type === 'pothole_banana') {
-      const b = P.tree('banana', 1.3);
+      const b = naturalTree('banana', 1);
+      b.scale.setScalar(1.3);
+      b.traverse(o => { if (o.isMesh) { o.castShadow = true; o.material = bananaMat; } });
       b.position.copy(center); b.position.y -= f.depth * 0.6;
       this.scene.add(b);
       this.collider(this.R.ColliderDesc.cylinder(1, 0.15).setTranslation(center.x, center.y + 0.5, center.z), { cat: 'hard', label: 'bananeira' });

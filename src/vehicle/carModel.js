@@ -4,56 +4,149 @@ import { box, cyl, sphere, mat, ladderRack } from '../world/props.js';
 import { vehicleDims } from './carPhysics.js';
 import { createCharacter } from '../world/characters.js';
 
-const glass = () => new THREE.MeshStandardMaterial({ color: 0x1c2733, metalness: 0.6, roughness: 0.08, flatShading: false });
-const chrome = () => new THREE.MeshStandardMaterial({ color: 0xd8d8d8, metalness: 0.95, roughness: 0.2 });
+const glass = () => new THREE.MeshPhysicalMaterial({ color: 0x0a0e12, metalness: 0, roughness: 0.03, ior: 1.5, specularIntensity: 1, envMapIntensity: 1.5 });
+const chrome = () => new THREE.MeshStandardMaterial({ color: 0xd8d8d8, metalness: 1, roughness: 0.12 });
 
 function paint(color) {
-  return new THREE.MeshPhysicalMaterial({ color, metalness: 0.35, roughness: 0.38, clearcoat: 0.8, clearcoatRoughness: 0.25 });
+  return new THREE.MeshPhysicalMaterial({ color, metalness: 0.2, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.2 });
 }
 
-// Box with segments; top face narrowed and slanted front/back to make cabins and hoods.
-function shapedBox(w, h, d, { top = 1, front = 0, rear = 0, round = 0, segs = [6, 3, 10] } = {}, material) {
-  const g = new THREE.BoxGeometry(w, h, d, ...segs);
+// Area-weighted normals shared by every vertex at the same position: rounded edges shade smoothly
+// even on a non-indexed mesh, and stay smooth after dents.
+export function smoothNormals(g) {
+  const p = g.attributes.position, n = p.count;
+  const acc = new Map(), keys = new Array(n);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), cb = new THREE.Vector3(), ab = new THREE.Vector3();
+  for (let i = 0; i < n; i++) keys[i] = `${Math.round(p.getX(i) * 500)},${Math.round(p.getY(i) * 500)},${Math.round(p.getZ(i) * 500)}`;
+  for (let i = 0; i + 2 < n; i += 3) {
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+    cb.subVectors(c, b).cross(ab.subVectors(a, b));
+    for (let k = 0; k < 3; k++) { const v = acc.get(keys[i + k]); if (v) v.add(cb); else acc.set(keys[i + k], cb.clone()); }
+  }
+  const nn = g.attributes.normal, t = new THREE.Vector3();
+  for (let i = 0; i < n; i++) { t.copy(acc.get(keys[i])).normalize(); nn.setXYZ(i, t.x, t.y, t.z); }
+  nn.needsUpdate = true;
+}
+
+// Box with segments and rounded edges; top face narrowed and slanted front/back to make cabins
+// and hoods. Keeps BoxGeometry's per-face UVs and material groups (used for window frames).
+function shapedBox(w, h, d, { top = 1, front = 0, rear = 0, round = 0, segs = [6, 3, 10], bevel } = {}, material) {
+  const sg = [Math.max(segs[0], Math.ceil(w / 0.22)), Math.max(segs[1], Math.ceil(h / 0.12)), Math.max(segs[2], Math.ceil(d / 0.25))];
+  const g = new THREE.BoxGeometry(w, h, d, ...sg).toNonIndexed();
   const p = g.attributes.position;
+  const r = bevel ?? Math.min(w, h, d) * 0.2;
+  const ix = w / 2 - r, iy = h / 2 - r, iz = d / 2 - r;
+  const v = new THREE.Vector3(), q = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
-    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    // round: project onto the inner box, then push back out by the bevel radius
+    v.fromBufferAttribute(p, i);
+    q.set(THREE.MathUtils.clamp(v.x, -ix, ix), THREE.MathUtils.clamp(v.y, -iy, iy), THREE.MathUtils.clamp(v.z, -iz, iz));
+    v.sub(q);
+    const len = v.length();
+    if (len > 1e-6) v.multiplyScalar(r / len);
+    let x = q.x + v.x, y = q.y + v.y, z = q.z + v.z;
     const ty = (y + h / 2) / h; // 0 bottom → 1 top
     x *= 1 - (1 - top) * ty;
     if (z > 0) z -= front * ty * (z / (d / 2));
     else z += rear * ty * (-z / (d / 2));
     if (round > 0) {
-      // pull corners toward an ellipsoid for a softer, toy-like silhouette
+      // pull corners toward an ellipsoid for a softer silhouette
       const ex = x / (w / 2), ey = (y) / (h / 2), ez = z / (d / 2);
-      const len = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1;
-      const k = Math.max(Math.abs(ex), Math.abs(ey), Math.abs(ez)) / len;
+      const ln = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1;
+      const k = Math.max(Math.abs(ex), Math.abs(ey), Math.abs(ez)) / ln;
       x = x * (1 - round) + x * k * round; y = y * (1 - round) + y * k * round; z = z * (1 - round) + z * k * round;
     }
     p.setXYZ(i, x, y, z);
   }
-  g.computeVertexNormals();
+  smoothNormals(g);
   g.userData.rest = Float32Array.from(p.array);
   const m = new THREE.Mesh(g, material);
   m.castShadow = true; m.receiveShadow = true;
   return m;
 }
 
+// Cabin faces drawn as glass framed by body-coloured pillars (one material per box face:
+// +x, -x, roof, floor, windscreen, rear window).
+function cabinMaterials(color, { tint = 0x0a0e12, pillars = 1 } = {}) {
+  const hex = '#' + new THREE.Color(color).getHexString(), glassHex = '#' + new THREE.Color(tint).getHexString();
+  const make = draw => {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 128;
+    const ctx = c.getContext('2d');
+    const r = document.createElement('canvas');
+    r.width = 256; r.height = 128;
+    const rc = r.getContext('2d');
+    ctx.fillStyle = hex; ctx.fillRect(0, 0, 256, 128);
+    rc.fillStyle = '#6b6b6b'; rc.fillRect(0, 0, 256, 128); // paint roughness ≈ 0.42 (clearcoat on top)
+    const glassRect = (x, y, w, h) => {
+      ctx.fillStyle = glassHex; ctx.fillRect(x, y, w, h);
+      rc.fillStyle = '#080808'; rc.fillRect(x, y, w, h);
+      // black ceramic band around the glass
+      ctx.strokeStyle = '#050505'; ctx.lineWidth = 4; ctx.strokeRect(x, y, w, h);
+    };
+    draw(glassRect);
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    const rough = new THREE.CanvasTexture(r);
+    return new THREE.MeshPhysicalMaterial({ map, roughnessMap: rough, roughness: 1, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.3 });
+  };
+  const side = make(g => {
+    if (pillars > 1) { g(18, 16, 104, 92); g(134, 16, 104, 92); } else { g(18, 16, 220, 92); }
+  });
+  const roof = new THREE.MeshPhysicalMaterial({ color, metalness: 0.2, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const front = make(g => g(14, 10, 228, 104));
+  const rear = make(g => g(22, 14, 212, 92));
+  return [side, side, roof, roof, front, rear];
+}
+
+const rubber = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.92, metalness: 0 });
+
 function wheel(radius, width, rim = 0xbfc3c7) {
   const g = new THREE.Group();
-  const tire = cyl(radius, radius, width, 0x1b1b1b, 16);
-  tire.rotation.z = Math.PI / 2;
+  // tyre with rounded shoulders: a lathe profile instead of a plain cylinder
+  const pts = [];
+  for (let i = 0; i <= 10; i++) {
+    const a = -Math.PI / 2 + (i / 10) * Math.PI;
+    pts.push(new THREE.Vector2(radius * 0.62 + (radius * 0.38) * (0.75 + 0.25 * Math.cos(a)), (width / 2) * Math.sin(a)));
+  }
+  const tg = new THREE.LatheGeometry(pts, 24);
+  tg.rotateZ(Math.PI / 2);
+  const tire = new THREE.Mesh(tg, rubber);
+  tire.castShadow = true;
   g.add(tire);
-  const hub = cyl(radius * 0.62, radius * 0.62, width + 0.02, rim, 12, { metalness: 0.8, roughness: 0.3 });
+  const hub = cyl(radius * 0.62, radius * 0.62, width * 0.9, rim, 18, { metalness: 0.9, roughness: 0.28, flatShading: false });
   hub.rotation.z = Math.PI / 2;
   g.add(hub);
-  // spoke marks so rotation reads on screen
-  for (let i = 0; i < 4; i++) {
-    const s = box(width + 0.03, radius * 0.95, 0.04, 0x6a6a6a);
-    s.rotation.x = (i / 4) * Math.PI;
+  // spokes so rotation reads on screen
+  for (let i = 0; i < 5; i++) {
+    const s = box(width * 0.95, radius * 1.05, 0.06, rim, { metalness: 0.85, roughness: 0.3 });
+    s.rotation.x = (i / 5) * Math.PI;
     g.add(s);
   }
+  const cap = cyl(radius * 0.16, radius * 0.16, width + 0.02, 0x2a2a2a, 10, { metalness: 0.6, roughness: 0.4 });
+  cap.rotation.z = Math.PI / 2;
+  g.add(cap);
   g.userData.tire = tire;
   g.userData.hubcap = hub;
   return g;
+}
+
+let shadowTex;
+// Soft dark ellipse under the car: grounds it even where shadow maps are off or too coarse.
+function contactShadow(w, l) {
+  if (!shadowTex) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 10, 64, 64, 64);
+    g.addColorStop(0, 'rgba(0,0,0,0.85)'); g.addColorStop(0.6, 'rgba(0,0,0,0.45)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+    shadowTex = new THREE.CanvasTexture(c);
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.25, l * 1.15).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.75, polygonOffset: true, polygonOffsetFactor: -2 }));
+  m.renderOrder = 1;
+  return m;
 }
 
 export class CarModel {
@@ -72,6 +165,10 @@ export class CarModel {
     else this.buildCar(driver, rand);
     this.buildWheels();
     this.dentBudget = 0;
+    const hp = -this.d.hgt / 2 + (this.d.radius + 0.22 - (0.07 + def.clearance * 0.026));
+    this.shadow = contactShadow(def.kind === 'moto' ? 0.7 : this.d.wid, this.d.len);
+    this.shadow.position.y = hp - 0.22 - this.d.radius + 0.03;
+    this.root.add(this.shadow);
   }
 
   buildCar(driver, rand) {
@@ -85,7 +182,7 @@ export class CarModel {
       case 'uno':
         add(shapedBox(W, lowH, L, { front: 0.25, rear: 0.02, segs: [6, 3, 12] }, p), 0, hb + lowH / 2, 0);
         cabinLen = L * 0.58; cabinH = 0.58; cabinZ = -L * 0.12;
-        cabin = add(shapedBox(W * 0.94, cabinH, cabinLen, { top: 0.92, front: 0.42, rear: 0.04 }, glass()), 0, hb + lowH + cabinH / 2, cabinZ, false);
+        cabin = add(shapedBox(W * 0.94, cabinH, cabinLen, { top: 0.92, front: 0.42, rear: 0.04 }, cabinMaterials(def.color, { pillars: 2 })), 0, hb + lowH + cabinH / 2, cabinZ, false);
         add(shapedBox(W * 0.86, 0.06, cabinLen * 0.72, {}, p), 0, hb + lowH + cabinH + 0.02, cabinZ - 0.15);
         {
           const rack = ladderRack(L * 0.85);
@@ -100,7 +197,7 @@ export class CarModel {
       case 'beetle': {
         add(shapedBox(W * 0.9, 0.5, L * 0.98, { front: 0.5, rear: 0.5, round: 0.65, segs: [8, 5, 12] }, p), 0, hb + 0.35, 0);
         cabinLen = L * 0.52; cabinH = 0.6; cabinZ = -0.1;
-        cabin = add(shapedBox(W * 0.84, cabinH, cabinLen, { top: 0.75, front: 0.45, rear: 0.55, round: 0.55, segs: [6, 4, 8] }, glass()), 0, hb + 0.55 + cabinH / 2, cabinZ, false);
+        cabin = add(shapedBox(W * 0.84, cabinH, cabinLen, { top: 0.75, front: 0.45, rear: 0.55, round: 0.55, segs: [6, 4, 8] }, cabinMaterials(def.color, { pillars: 2 })), 0, hb + 0.55 + cabinH / 2, cabinZ, false);
         add(shapedBox(W * 0.66, 0.12, cabinLen * 0.55, { round: 0.6, segs: [4, 2, 6] }, p), 0, hb + 0.55 + cabinH - 0.02, cabinZ - 0.05);
         for (const s of [-1, 1]) for (const z of [L * 0.32, -L * 0.3]) {
           const f = add(shapedBox(0.36, 0.42, 1.0, { round: 0.7, segs: [3, 3, 6] }, p), s * (W / 2 - 0.12), hb + 0.38, z);
@@ -124,7 +221,7 @@ export class CarModel {
       case 'pickup': {
         add(shapedBox(W, 0.62, L, { front: 0.15, segs: [6, 3, 14] }, p), 0, hb + 0.31 + 0.1, 0);
         cabinLen = L * 0.36; cabinH = 0.66; cabinZ = L * 0.06;
-        cabin = add(shapedBox(W * 0.95, cabinH, cabinLen, { top: 0.9, front: 0.35, rear: 0.05 }, glass()), 0, hb + 0.72 + cabinH / 2, cabinZ, false);
+        cabin = add(shapedBox(W * 0.95, cabinH, cabinLen, { top: 0.9, front: 0.35, rear: 0.05 }, cabinMaterials(def.color, { pillars: 1 })), 0, hb + 0.72 + cabinH / 2, cabinZ, false);
         add(shapedBox(W * 0.88, 0.06, cabinLen * 0.7, {}, p), 0, hb + 0.72 + cabinH + 0.02, cabinZ - 0.05);
         // bed walls
         for (const s of [-1, 1]) add(box(0.08, 0.38, L * 0.4, def.color), s * (W / 2 - 0.04), hb + 0.9, -L * 0.29);
@@ -138,11 +235,10 @@ export class CarModel {
         const lowered = def.lowered;
         add(shapedBox(W, lowH, L, { front: 0.32, rear: def.shape === 'sedan' ? 0.15 : 0.08, segs: [6, 3, 12] }, p), 0, hb + lowH / 2, 0);
         cabinLen = L * (def.shape === 'sedan' ? 0.5 : 0.56); cabinH = 0.56; cabinZ = def.shape === 'sedan' ? -0.05 : -L * 0.1;
-        cabin = add(shapedBox(W * 0.92, cabinH, cabinLen, { top: 0.84, front: 0.5, rear: def.shape === 'sedan' ? 0.4 : 0.22 }, glass()), 0, hb + lowH + cabinH / 2, cabinZ, false);
+        cabin = add(shapedBox(W * 0.92, cabinH, cabinLen, { top: 0.84, front: 0.5, rear: def.shape === 'sedan' ? 0.4 : 0.22 }, cabinMaterials(def.color, { pillars: 2, tint: lowered ? 0x020202 : undefined })), 0, hb + lowH + cabinH / 2, cabinZ, false);
         add(shapedBox(W * 0.74, 0.06, cabinLen * 0.5, {}, p), 0, hb + lowH + cabinH + 0.02, cabinZ - 0.05);
         if (lowered) {
           // aro 17, insulfilm and a spoiler: the full kit
-          cabin.material.color.set(0x050505);
           add(box(W * 0.9, 0.05, 0.3, 0x111111), 0, hb + lowH + 0.25, -L / 2 + 0.1, false);
           for (const s of [-1, 1]) add(box(0.05, 0.22, 0.05, 0x111111), s * 0.5, hb + lowH + 0.12, -L / 2 + 0.15, false);
         }
@@ -292,7 +388,7 @@ export class CarModel {
           changed = true;
         }
       }
-      if (changed) { p.needsUpdate = true; m.geometry.computeVertexNormals(); }
+      if (changed) { p.needsUpdate = true; smoothNormals(m.geometry); }
     }
   }
 
@@ -314,12 +410,21 @@ export class CarModel {
     return true;
   }
 
+  // HDR intensities: at night the lamps are far brighter than anything they light, so bloom
+  // picks them up the way a camera sensor would
   setHeadlights(on) {
-    for (const l of this.lights.front) if (!l.userData.broken) l.material.emissiveIntensity = on ? 2.5 : 0.6;
+    if (this.night === on) return;
+    this.night = on;
+    for (const l of this.lights.front) if (!l.userData.broken) l.material.emissiveIntensity = on ? 9 : 0.6;
+    const b = !!this.brake;
+    this.brake = undefined;
+    this.setBrakeLights(b);
   }
 
   setBrakeLights(on) {
-    for (const l of this.lights.rear) if (!l.userData.broken) l.material.emissiveIntensity = on ? 2.5 : 0.3;
+    if (on === this.brake) return;
+    this.brake = on;
+    for (const l of this.lights.rear) if (!l.userData.broken) l.material.emissiveIntensity = on ? (this.night ? 16 : 5) : this.night ? 4 : 0.3;
   }
 
   update(dt, t) {

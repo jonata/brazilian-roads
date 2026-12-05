@@ -13,6 +13,10 @@ import { AIDriver } from '../vehicle/ai.js';
 import { CameraRig } from './cameras.js';
 import { Replay } from './replay.js';
 import { Post } from '../gfx/post.js';
+import { skyEnvironment } from '../gfx/sky.js';
+import { surfaceUniforms } from '../gfx/surfaces.js';
+import { NightLights } from '../world/lights.js';
+import { Grass } from '../world/grass.js';
 import { getVehicle, AI_DRIVERS } from '../data/vehicles.js';
 import { loadVehicleGLB } from '../assets.js';
 import * as P from '../world/props.js';
@@ -57,8 +61,9 @@ export class Race {
     progress(0.6);
     await frame();
     this.env = new Environment(scene, this.app.renderer, this.route, this.quality);
-    scene.environment = this.app.envMap(this.route.theme.time);
-    scene.environmentIntensity = this.env.night ? 0.2 : this.route.theme.time === 'dusk' ? 0.55 : 0.75;
+    this.envMap = skyEnvironment(this.app.renderer, this.route.theme, this.env.fogColor);
+    scene.environment = this.envMap;
+    scene.environmentIntensity = this.env.night ? 1.6 : this.route.theme.time === 'dusk' ? 0.8 : 0.65;
     this.particles = new Particles(scene, this.quality.particles);
     this.obstacles = new Obstacles({ scene, world, R, terrain, route: this.route, particles: this.particles, audio: this.audio, lang: this.lang, race: this });
     this.obstacles.spawnAll(spawns);
@@ -83,6 +88,11 @@ export class Race {
       const a = ais[i];
       await mk(getVehicle(a.vehicle), { name: a.name, ai: new AIDriver(a, rnd) }, slots[i]);
     }
+    if (this.quality.grass) this.grass = new Grass(scene, terrain, this.route, this.quality);
+    if (this.env.night) {
+      this.nightLights = new NightLights(scene, terrain, this.route, this.quality, this.env);
+      for (const v of this.vehicles) this.nightLights.attachCarCones(v);
+    }
     this.vehicleByCollider = new Map(this.vehicles.map(v => [v.phys.collider.handle, v]));
     progress(0.85);
 
@@ -98,7 +108,7 @@ export class Race {
     this.replay = new Replay(this.vehicles);
     this.app.renderer.__scene = scene;
     this.app.renderer.__camera = this.camera;
-    this.post = new Post(this.app.renderer, scene, this.camera, this.quality);
+    this.post = new Post(this.app.renderer, scene, this.camera, this.quality, this.route.theme.time);
     this.resize();
     // compile shaders up-front to avoid hitches on the first frames
     this.rig.update(0.016, this.player);
@@ -314,9 +324,11 @@ export class Race {
     }
   }
 
-  render() {
+  render(dt) {
     const speed = Math.abs(this.player?.speed || 0);
-    if (this.post?.enabled) this.post.render(speed, this.env.night);
+    this.nightLights?.update(dt, this.camera, this.vehicles, surfaceUniforms.uWet.value);
+    this.grass?.update(dt, this.camera.getWorldPosition(this._camPos ||= new THREE.Vector3()));
+    if (this.post?.enabled) this.post.render(dt, speed, this.env.night, this.env.flash);
     else this.app.renderer.render(this.scene, this.camera);
   }
 
@@ -346,6 +358,8 @@ export class Race {
     this.scene.traverse(o => {
       if (o.geometry) o.geometry.dispose();
     });
+    this.envMap?.dispose();
+    this.post?.composer?.dispose();
     this.world.free();
     this.eventQueue.free();
   }

@@ -1,6 +1,7 @@
 // Sky, sun, fog, day/night, rain and random weather events.
 import * as THREE from 'three';
-import { skyTexture } from '../gfx/textures.js';
+import { createSky, sunDirection } from '../gfx/sky.js';
+import { surfaceUniforms } from '../gfx/surfaces.js';
 
 export class Environment {
   constructor(scene, renderer, route, quality) {
@@ -9,9 +10,9 @@ export class Environment {
     this.quality = quality;
     const th = route.theme;
     this.night = th.time === 'night';
-    const top = new THREE.Color(th.sky), hor = new THREE.Color(th.horizon);
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(900, 24, 12), new THREE.MeshBasicMaterial({ map: skyTexture(top, hor, new THREE.Color(th.fog)), side: THREE.BackSide, fog: false, depthWrite: false }));
-    this.sky.scale.setScalar(Math.min(1, ((quality.far + 400) * 0.85) / 900));
+    this.fogColor = new THREE.Color(th.fog);
+    this.sky = createSky(th, this.fogColor);
+    this.sky.scale.setScalar(Math.min(1000, (quality.far + 400) * 0.5));
     scene.add(this.sky);
     if (this.night) {
       const g = new THREE.BufferGeometry();
@@ -26,12 +27,14 @@ export class Environment {
     }
     scene.fog = new THREE.FogExp2(th.fog, th.fogDensity);
     this.baseFog = th.fogDensity;
-    scene.background = new THREE.Color(th.fog);
+    scene.background = this.fogColor;
 
-    this.hemi = new THREE.HemisphereLight(th.sky, th.ground, this.night ? 0.35 : 0.9);
+    this.hemiBase = this.night ? 0.3 : 0.25;
+    this.hemi = new THREE.HemisphereLight(th.sky, th.ground, this.hemiBase);
     scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(th.time === 'dusk' ? 0xffb070 : this.night ? 0x8fa8ff : 0xfff2dd, (this.night ? 0.25 : 2.4) * th.sun);
-    this.sunDir = new THREE.Vector3(th.time === 'dusk' ? -0.8 : -0.4, th.time === 'dusk' ? 0.35 : 0.9, 0.3).normalize();
+    this.sun = new THREE.DirectionalLight(th.time === 'dusk' ? 0xffb070 : this.night ? 0x8fa8ff : 0xfff2dd, (this.night ? 0.9 : 3.0) * Math.max(th.sun, this.night ? 0.5 : 0));
+    this.sunDir = sunDirection(th);
+    if (th.time === 'dusk') this.sunDir.y = Math.max(this.sunDir.y, 0.22); // keep long shadows usable
     if (quality.shadows > 0) {
       this.sun.castShadow = true;
       this.sun.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
@@ -41,7 +44,7 @@ export class Environment {
       this.sun.shadow.normalBias = 0.03;
     }
     scene.add(this.sun, this.sun.target);
-    renderer.toneMappingExposure = this.night ? 1.1 : th.time === 'dusk' ? 1.0 : 0.95;
+    renderer.toneMappingExposure = this.night ? 1.35 : th.time === 'dusk' ? 1.0 : 0.95;
 
     // player headlights (always exist, bright at night)
     this.headlight = new THREE.SpotLight(0xfff2cc, this.night ? 60 : 0, 70, 0.55, 0.5, 1.6);
@@ -52,12 +55,16 @@ export class Environment {
     this.rainOn = Math.random() < route.weather.rainChance;
     this.rainAmount = this.rainOn ? 1 : 0;
     this.rainTarget = this.rainAmount;
+    // the road gets wet fast and dries slowly; at night there's always some dew on it
+    this.dryWet = this.night ? 0.3 : 0;
+    this.wetness = this.rainOn ? 1 : this.dryWet;
+    surfaceUniforms.uWet.value = this.wetness;
     const n = quality.rainDrops;
     const rg = new THREE.BufferGeometry();
     this.rainPos = new Float32Array(n * 6);
     for (let i = 0; i < n; i++) this.resetDrop(i, true);
     rg.setAttribute('position', new THREE.BufferAttribute(this.rainPos, 3));
-    this.rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0xaabbcc, transparent: true, opacity: 0.45 }));
+    this.rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: this.night ? 0x5a6470 : 0xaabbcc, transparent: true, opacity: 0.45 }));
     this.rain.frustumCulled = false;
     this.rain.visible = this.rainOn;
     scene.add(this.rain);
@@ -90,6 +97,9 @@ export class Environment {
     }
     this.rainAmount += (this.rainTarget - this.rainAmount) * Math.min(1, dt * 0.6);
     this.rain.visible = this.rainAmount > 0.02;
+    const wetGoal = Math.max(this.dryWet, this.rainTarget);
+    this.wetness += (wetGoal - this.wetness) * Math.min(1, dt * (wetGoal > this.wetness ? 0.25 : 0.02));
+    surfaceUniforms.uWet.value = this.wetness;
     this.rain.material.opacity = 0.45 * this.rainAmount;
     if (this.fogBank > 0) this.fogBank -= dt;
     let fog = this.baseFog * (1 + this.rainAmount * 0.8) * (this.fogBank > 0 ? 2.8 : 1);
@@ -107,7 +117,7 @@ export class Environment {
       this.rain.position.set(center.x, center.y - 3, center.z);
       if (this.night && Math.random() < dt * 0.05) this.flashT = 0.25; // lightning
     }
-    if (this.flashT > 0) { this.flashT -= dt; this.hemi.intensity = 2.5; } else this.hemi.intensity = this.night ? 0.35 : 0.9 * (1 - this.rainAmount * 0.35);
+    if (this.flashT > 0) { this.flashT -= dt; this.hemi.intensity = 2.5; } else this.hemi.intensity = this.hemiBase * (1 - this.rainAmount * 0.35);
     // keep sun shadows around the player
     this.sun.position.copy(center).addScaledVector(this.sunDir, 80);
     this.sun.target.position.copy(center);
@@ -115,6 +125,8 @@ export class Environment {
     if (this.stars) this.stars.position.copy(center);
     return msg;
   }
+
+  get flash() { return this.flashT > 0 ? this.flashT * 1.6 : 0; }
 
   // wetness factor reduces grip
   get grip() { return 1 - this.rainAmount * 0.2; }

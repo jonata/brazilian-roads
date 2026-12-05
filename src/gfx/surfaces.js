@@ -1,0 +1,123 @@
+// Physically based road and ground surfaces generated at load time: asphalt micro-relief normal
+// map, roughness variation, and a world-space wetness model (darker albedo, glossy film, puddles
+// that go mirror-flat) driven by the weather.
+import * as THREE from 'three';
+
+const cache = new Map();
+
+// Tileable value noise, summed over octaves; returns a Float32Array in [0, 1].
+function fbm(size, octaves, seed, base = 4) {
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const out = new Float32Array(size * size);
+  let amp = 1, total = 0;
+  for (let o = 0; o < octaves; o++) {
+    const cells = base << o;
+    const g = new Float32Array(cells * cells).map(rnd);
+    const step = size / cells;
+    for (let y = 0; y < size; y++) {
+      const gy = y / step, y0 = Math.floor(gy) % cells, y1 = (y0 + 1) % cells, fy = gy - Math.floor(gy), sy = fy * fy * (3 - 2 * fy);
+      for (let x = 0; x < size; x++) {
+        const gx = x / step, x0 = Math.floor(gx) % cells, x1 = (x0 + 1) % cells, fx = gx - Math.floor(gx), sx = fx * fx * (3 - 2 * fx);
+        const a = g[y0 * cells + x0], b = g[y0 * cells + x1], c = g[y1 * cells + x0], d = g[y1 * cells + x1];
+        out[y * size + x] += amp * ((a * (1 - sx) + b * sx) * (1 - sy) + (c * (1 - sx) + d * sx) * sy);
+      }
+    }
+    total += amp;
+    amp *= 0.5;
+  }
+  for (let i = 0; i < out.length; i++) out[i] /= total;
+  return out;
+}
+
+function dataTexture(size, fill, { srgb = false, repeat = true } = {}) {
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) fill(i, data, i * 4);
+  const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
+// Normal map from a height field (central differences, wrapping).
+function normalFromHeight(h, size, strength) {
+  return dataTexture(size, (i, d, o) => {
+    const x = i % size, y = (i / size) | 0;
+    const l = h[y * size + ((x - 1 + size) % size)], r = h[y * size + ((x + 1) % size)];
+    const u = h[((y - 1 + size) % size) * size + x], dn = h[((y + 1) % size) * size + x];
+    const nx = (l - r) * strength, ny = (u - dn) * strength, nz = 1;
+    const len = Math.hypot(nx, ny, nz);
+    d[o] = (nx / len * 0.5 + 0.5) * 255; d[o + 1] = (ny / len * 0.5 + 0.5) * 255; d[o + 2] = (nz / len * 0.5 + 0.5) * 255; d[o + 3] = 255;
+  });
+}
+
+// Asphalt: aggregate grains on top of gentle undulation.
+export function asphaltMaps() {
+  if (cache.has('asphalt')) return cache.get('asphalt');
+  const N = 512;
+  const low = fbm(N, 5, 1234, 8);
+  const h = new Float32Array(N * N);
+  let s = 99;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < h.length; i++) h[i] = low[i] * 0.6;
+  // aggregate stones: small bumps with sharp edges
+  for (let k = 0; k < 9000; k++) {
+    const cx = rnd() * N, cy = rnd() * N, r = 0.8 + rnd() * 2.2, ht = 0.3 + rnd() * 0.5;
+    for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) {
+      const d = Math.hypot(x - cx, y - cy) / r;
+      if (d < 1) { const i = ((y + N) % N) * N + ((x + N) % N); h[i] = Math.max(h[i], ht * Math.sqrt(1 - d * d)); }
+    }
+  }
+  const normal = normalFromHeight(h, N, 2.2);
+  // roughness: grains are a little shinier (polished by tyres), binder is matte
+  const rough = dataTexture(N, (i, d, o) => { const v = 0.95 - h[i] * 0.35 - low[i] * 0.1; d[o] = d[o + 1] = d[o + 2] = Math.max(0, Math.min(1, v)) * 255; d[o + 3] = 255; });
+  const maps = { normal, rough };
+  cache.set('asphalt', maps);
+  return maps;
+}
+
+// Low-frequency mask: puddles where it is high, used in world space (one tile ≈ 30 m).
+export function puddleMask() {
+  if (cache.has('puddle')) return cache.get('puddle');
+  const N = 256;
+  const n = fbm(N, 4, 777, 4);
+  const t = dataTexture(N, (i, d, o) => { d[o] = d[o + 1] = d[o + 2] = n[i] * 255; d[o + 3] = 255; });
+  cache.set('puddle', t);
+  return t;
+}
+
+// Shared uniforms: the weather updates `wet` every frame.
+export const surfaceUniforms = { uWet: { value: 0 }, tPuddle: { value: null } };
+
+// Patch a MeshStandardMaterial with world-space wetness and large-scale colour variation.
+// `puddles` lets standing water form (roads); terrain only darkens and gets a sheen.
+export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08 } = {}) {
+  surfaceUniforms.tPuddle.value ||= puddleMask();
+  material.onBeforeCompile = sh => {
+    sh.uniforms.uWet = surfaceUniforms.uWet;
+    sh.uniforms.tPuddle = surfaceUniforms.tPuddle;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform float uWet;\nuniform sampler2D tPuddle;\nfloat gPuddle;')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        float macroN = texture2D(tPuddle, vWPos.xz / 90.0).r;
+        diffuseColor.rgb *= 1.0 + (macroN - 0.5) * ${macro.toFixed(3)};
+        float pm = texture2D(tPuddle, vWPos.xz / 31.0 + 0.37).r;
+        gPuddle = ${puddles ? 'smoothstep(0.56, 0.64, pm) * smoothstep(0.15, 0.6, uWet)' : '0.0'};
+        float film = uWet * (0.6 + 0.4 * smoothstep(0.3, 0.6, pm));
+        diffuseColor.rgb *= mix(1.0, 0.5, film);
+        roughnessFactor = mix(roughnessFactor, ${gloss.toFixed(3)}, film * 0.75);
+        roughnessFactor = mix(roughnessFactor, 0.02, gPuddle);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45, gPuddle);`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, max(gPuddle, uWet * 0.5)));');
+  };
+  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss;
+  return material;
+}

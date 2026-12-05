@@ -159,16 +159,3 @@ export function smokeSprite() {
   cache.set('smoke', t);
   return t;
 }
-
-export function skyTexture(top, horizon, bottom) {
-  const [c, ctx] = canvas(4, 256);
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, '#' + new THREE.Color(top).getHexString());
-  g.addColorStop(0.48, '#' + new THREE.Color(horizon).getHexString());
-  g.addColorStop(0.52, '#' + new THREE.Color(horizon).getHexString());
-  g.addColorStop(1, '#' + new THREE.Color(bottom).getHexString());
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 4, 256);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}

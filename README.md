@@ -111,7 +111,14 @@ GAME_DESIGN.md                research, rules, stats, routes and obstacles
 
 ## Tech
 
-Three.js (rendering, PBR, shadows, bloom/SAO/speed blur), Rapier (physics, ray-cast vehicle
-suspension), Vite (build), Web Audio (all sound), plain DOM/CSS for the UI.
+Three.js (rendering), Rapier (physics, ray-cast vehicle suspension), Vite (build), Web Audio (all
+sound), plain DOM/CSS for the UI.
+
+Rendering, scaled by the quality preset: physically based sky (Rayleigh/Mie scattering) with
+image-based lighting generated from it; wet asphalt with a procedural micro-relief normal map,
+puddles that go mirror-flat in the rain and light streaks reflected on the road at night; street
+lamps with light shafts; instanced wind-animated grass; HDR head and tail lights; and a
+post-processing chain of depth-based camera motion blur, GTAO ambient occlusion, bloom, filmic
+tone mapping, a film grade (contrast, vignette, grain) and SMAA.
 
 This is satire. No real brands, people or potholes were harmed.
