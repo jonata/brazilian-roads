@@ -6,7 +6,8 @@
 //   assets/characters/   Mixamo base characters (FBX with skin)
 //   assets/animations/   Mixamo animations exported "without skin" (FBX), named after the action
 //                        (drunk_walk.fbx, walking.fbx, waving.fbx, dancing.fbx, juggling.fbx, ...)
-//   <file>.credits.json  optional sidecar: { "author", "url", "license" } — shown in the credits
+//   <file>.credits.json  optional sidecar: { "author", "url", "license", "title" } — shown in the
+//                        credits; vehicles may add "yaw" (degrees) when the model faces backwards
 //
 // FBX needs the FBX2glTF binary: `npm i -D fbx2gltf` (or put FBX2glTF on PATH).
 // KTX2 textures need `toktx` (KTX-Software) on PATH; otherwise textures become resized WebP.
@@ -15,7 +16,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, weld, resample, meshopt, simplify, textureCompress, center, quantize } from '@gltf-transform/functions';
+import { dedup, prune, weld, resample, meshopt, simplify, textureCompress, center, quantize, flatten, join } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -65,7 +66,15 @@ function credits(file) {
   return null;
 }
 
-async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshes = true } = {}) {
+// One draw call per material instead of one per part (a downloaded Hilux had 328): only wheel
+// nodes keep their names, since the game hides its own wheels when it finds four named ones.
+const WHEEL = /wheel|tire|tyre|roda|pneu/i;
+const mergeParts = () => [doc => {
+  const root = doc.getRoot();
+  for (const n of root.listNodes()) if (!WHEEL.test(n.getName())) { n.setName(''); n.getMesh()?.setName(''); }
+}, flatten(), join({ keepNamed: true })];
+
+async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshes = true, merge = false } = {}) {
   let src = inFile;
   if (/\.fbx$/i.test(inFile)) src = fbx2glb(inFile);
   const doc = await io.read(src);
@@ -75,15 +84,17 @@ async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshe
   }
   const tex = which('toktx') ? null : textureCompress({ targetFormat: 'webp', resize: [maxTex, maxTex] });
   await doc.transform(
+    ...(merge ? mergeParts() : []),
     dedup(), prune(), weld(), resample(),
     ...(tex ? [tex] : []),
     quantize(),
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
   );
   if (lod) {
-    // a cheaper copy for far away / Low preset
+    // a cheaper copy for far away / Low preset: fewer triangles, 512 px textures
     const lodDoc = await io.read(src);
-    await lodDoc.transform(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 0.35, error: 0.01 }), dedup(), prune(), ...(tex ? [tex] : []), quantize(), meshopt({ encoder: MeshoptEncoder }));
+    const lodTex = tex && textureCompress({ targetFormat: 'webp', resize: [maxTex / 2, maxTex / 2] });
+    await lodDoc.transform(...(merge ? mergeParts() : []), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 0.35, error: 0.01 }), dedup(), prune(), ...(lodTex ? [lodTex] : []), quantize(), meshopt({ encoder: MeshoptEncoder }));
     await io.write(outFile.replace(/\.glb$/, '.lod1.glb'), lodDoc);
   }
   await io.write(outFile, doc);
@@ -106,11 +117,12 @@ async function main() {
     const vid = Object.entries(VEHICLE_KEYS).find(([, keys]) => keys.some(k => name.includes(k)))?.[0];
     const rel = `assets/${vid ? 'vehicles' : 'props'}/${vid || name.replace(/\.[^.]+$/, '')}.glb`;
     try {
-      const size = await optimize(f, path.join(ROOT, 'public', rel), { lod: true, maxTex: 1024 });
-      if (vid) manifest.vehicles[vid] = { file: rel }; else manifest.props[path.basename(rel, '.glb')] = { file: rel };
-      console.log(`✓ ${path.basename(f)} → ${rel} (${kb(size)})`);
+      const size = await optimize(f, path.join(ROOT, 'public', rel), { lod: true, maxTex: 1024, merge: !!vid });
       const c = credits(f);
-      manifest.credits.push({ asset: path.basename(f), author: c?.author || '?', url: c?.url || '', license: c?.license || '?' });
+      // "yaw" in the sidecar turns a model that faces backwards (degrees, applied at load)
+      if (vid) manifest.vehicles[vid] = { file: rel, ...(c?.yaw ? { yaw: c.yaw } : {}) }; else manifest.props[path.basename(rel, '.glb')] = { file: rel };
+      console.log(`✓ ${path.basename(f)} → ${rel} (${kb(size)})`);
+      manifest.credits.push({ asset: c?.title ? `${c.title} (${vid || 'prop'})` : path.basename(f), author: c?.author || '?', url: c?.url || '', license: c?.license || '?' });
     } catch (e) { console.warn(`✗ ${path.basename(f)}: ${e.message}`); }
   }
   for (const f of list(path.join(SRC, 'characters'), ['.fbx', '.glb'])) {

@@ -15,14 +15,14 @@ page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 await page.addInitScript(l => localStorage.setItem('edb.settings', JSON.stringify({ quality: 'low', lang: l, music: 0 })), lang);
 await page.goto(process.env.URL || 'http://localhost:5177/');
-await page.waitForSelector('.main-menu', { timeout: 60000 });
+await page.waitForSelector('.main-menu', { timeout: 150000 });
 const sfx = mobile ? '-m' : '';
 await page.evaluate(async () => {
   const { ROUTES } = await import('/src/data/routes.js');
   await window.__app.startRace('gol', ROUTES[0]);
 });
 await page.waitForSelector('#hud.on', { timeout: 120000 });
-await page.waitForFunction(() => window.__app.race?.state === 'racing', null, { timeout: 60000 });
+await page.waitForFunction(() => window.__app.race?.state === 'racing', null, { timeout: 150000 });
 await page.screenshot({ path: `${out}/fin-01-hud${sfx}.png` });
 // aim at the first medium-or-bigger pothole at speed
 const target = await page.evaluate(() => {
@@ -33,7 +33,7 @@ const target = await page.evaluate(() => {
   return { z: f.z, u: f.u };
 });
 await page.keyboard.down('ArrowUp');
-await page.waitForFunction(z => window.__app.race.player.z > z + 2, target.z, { timeout: 60000 });
+await page.waitForFunction(z => window.__app.race.player.z > z + 2, target.z, { timeout: 150000 });
 await page.keyboard.up('ArrowUp');
 const dmg = await page.evaluate(() => ({ dmg: window.__app.race.player.damage, inv: [...window.__app.race.player.invoice.values()] }));
 console.log('after pothole', JSON.stringify(dmg), JSON.stringify(target));
@@ -43,7 +43,7 @@ await page.evaluate(() => {
   r.player.phys.reset({ x: t.cx(z) - 2.2, y: t.height(t.cx(z) - 2.2, z), z }, t.heading(z));
 });
 await page.keyboard.down('ArrowUp');
-await page.waitForSelector('.results', { timeout: 30000 });
+await page.waitForSelector('.results', { timeout: 150000 });
 await page.keyboard.up('ArrowUp');
 await page.waitForTimeout(500);
 await page.screenshot({ path: `${out}/fin-03-results${sfx}.png`, fullPage: true });

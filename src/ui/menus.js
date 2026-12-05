@@ -4,6 +4,7 @@ import { VEHICLES } from '../data/vehicles.js';
 import { ROUTES } from '../data/routes.js';
 import { CREDITS } from '../data/credits.js';
 import { loadManifest, missingAssets } from '../assets.js';
+import logoArt from './img/logo.webp';
 
 const brl = v => 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtTime = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`;
@@ -43,7 +44,7 @@ export class Menus {
     this.render(`
       <div class="main-menu">
         <div class="logo">
-          <div class="logo-top">${s.title.toUpperCase()}</div>
+          <img class="logo-art" src="${logoArt}" alt="${s.title}">
           <div class="tagline">${s.subtitle}</div>
         </div>
         <nav>
@@ -273,6 +274,7 @@ export class Menus {
     const tip = tips[(Math.random() * tips.length) | 0];
     this.render(`
       <div class="loading">
+        <img class="load-logo" src="${logoArt}" alt="">
         <div class="load-route">${route.name}</div>
         <div class="load-road">${route.road}</div>
         <div class="load-bar"><i id="l-bar"></i><span class="load-car">🚗</span></div>

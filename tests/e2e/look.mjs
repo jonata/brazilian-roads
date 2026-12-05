@@ -1,5 +1,5 @@
 // Visual check of the rendering: drives a few seconds on a route and screenshots the chase cam.
-// Usage: CHROME=... node tests/e2e/look.mjs <routeId> [quality] [tag]
+// Usage: CHROME=... [V=vehicleId] node tests/e2e/look.mjs <routeId> [quality] [tag]
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 let pw;
@@ -17,13 +17,10 @@ page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') er
 await page.addInitScript(q => localStorage.setItem('edb.settings', JSON.stringify({ quality: q, lang: 'pt', music: 0 })), quality);
 await page.goto(process.env.URL || 'http://localhost:5177/');
 await page.waitForSelector('.main-menu', { timeout: 60000 });
-await page.evaluate(async r => {
+await page.evaluate(async ([r, v]) => {
   const { ROUTES } = await import('/src/data/routes.js');
-  await window.__app.startRace(process?.env?.V || 'gol', ROUTES.find(x => x.id === r));
-}, routeId).catch(async () => page.evaluate(async r => {
-  const { ROUTES } = await import('/src/data/routes.js');
-  await window.__app.startRace('gol', ROUTES.find(x => x.id === r));
-}, routeId));
+  await window.__app.startRace(v, ROUTES.find(x => x.id === r));
+}, [routeId, process.env.V || 'gol']);
 await page.waitForSelector('#hud.on', { timeout: 120000 });
 // skip the countdown and drive forward for a while
 await page.evaluate(() => { const r = window.__app.race; r.state = 'racing'; for (const v of r.vehicles) v.phys.input.hold = false; });

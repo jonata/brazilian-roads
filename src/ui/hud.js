@@ -2,6 +2,15 @@
 import * as THREE from 'three';
 import { STRINGS } from '../data/text.js';
 import { isMobile } from '../quality.js';
+import carClean from './img/car_clean.webp';
+import carDented from './img/car_dented.webp';
+import carWrecked from './img/car_wrecked.webp';
+import truckIcon from './img/truck.webp';
+import dialFace from './img/dial.webp';
+
+// speedometer: 0..160 km/h over a 270° sweep starting bottom-left
+const DIAL_MAX = 160, DIAL_START = -135, DIAL_SWEEP = 270;
+const dialAngle = kmh => DIAL_START + (Math.min(kmh, DIAL_MAX * 1.04) / DIAL_MAX) * DIAL_SWEEP;
 
 const brl = v => 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtTime = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`;
@@ -23,9 +32,9 @@ export class HUD {
       <div class="hud-top">
         <div class="panel damage-panel">
           <div class="label">${s.damage}</div>
-          <div class="dmg-row"><div class="dmg-value" id="h-dmg">0.0%</div><div class="car-icon" id="h-caricon">${carIcon(race.player.def)}</div></div>
+          <div class="dmg-row"><div class="dmg-value" id="h-dmg">0.0%</div>${carStates(race.player.def)}</div>
           <div class="bill"><span>${s.repair}:</span> <b id="h-bill">R$ 0,00</b></div>
-          <div class="patience"><div class="label">🚛 ${s.patience}</div><div class="bar"><i id="h-pat"></i></div></div>
+          <div class="patience"><img class="truck" id="h-truck" src="${truckIcon}" alt=""><div><div class="label">${s.patience}</div><div class="bar"><i id="h-pat"></i></div></div></div>
         </div>
         <div class="panel timer-panel">
           <div class="time" id="h-time">00:00.0</div>
@@ -43,7 +52,7 @@ export class HUD {
         <button data-action="radio" title="Rádio (R)">📻</button>
         <button data-action="pause" title="${s.pause} (Esc)">⏸</button>
       </div>
-      <div class="speedo"><b id="h-speed">0</b><span>km/h</span></div>
+      <div class="speedo">${dial()}<div class="speedo-read"><b id="h-speed">0</b><span>km/h</span></div></div>
       <div class="banner" id="h-banner"></div>
       <div class="toast" id="h-toast"></div>
       <div class="countdown" id="h-count"></div>
@@ -59,6 +68,8 @@ export class HUD {
     this.dmg = this.el('h-dmg'); this.bill = this.el('h-bill'); this.pat = this.el('h-pat');
     this.timeEl = this.el('h-time'); this.speed = this.el('h-speed'); this.rank = this.el('h-rank');
     this.prog = this.el('h-prog'); this.floatRoot = this.el('h-floaters');
+    this.needle = this.el('h-needle'); this.truck = this.el('h-truck'); this.carIcon = this.el('h-caricon');
+    this.needleA = DIAL_START; this.carState = -1;
     this.prog.innerHTML = race.vehicles.map((v, i) => `<i class="${v.isPlayer ? 'me' : ''}" data-i="${i}"></i>`).join('');
     this.progDots = [...this.prog.children];
     this.root.querySelectorAll('.hud-buttons [data-action]').forEach(b => b.addEventListener('click', () => this.app.input.emit('action', b.dataset.action)));
@@ -76,10 +87,17 @@ export class HUD {
     this.bill.textContent = brl((p.damage / 100) * p.def.repairBase * 2);
     this.pat.style.width = (race.patience * 100).toFixed(0) + '%';
     this.pat.classList.toggle('low', race.patience < 0.35);
+    this.truck.classList.toggle('angry', race.patience < 0.35);
+    const state = p.damage < 15 ? 0 : p.damage < 45 ? 1 : 2;
+    if (state !== this.carState) { this.carState = state; this.carIcon.dataset.state = state; }
     const t = race.raceTime;
     this.timeEl.textContent = fmtTime(t);
     this.timeEl.classList.toggle('over', t > race.route.timeLimit);
-    this.speed.textContent = Math.round(Math.abs(p.speed) * 3.6);
+    const kmh = Math.abs(p.speed) * 3.6;
+    this.speed.textContent = Math.round(kmh);
+    // needle eases toward the speed with a little engine shake, like a cheap cable-driven gauge
+    this.needleA += (dialAngle(kmh) - this.needleA) * Math.min(1, dt * 10);
+    this.needle.style.transform = `rotate(${(this.needleA + (kmh > 3 ? Math.sin(t * 47) * 0.8 : 0)).toFixed(1)}deg)`;
     const L = race.terrain.length;
     race.vehicles.forEach((v, i) => (this.progDots[i].style.left = Math.min(100, Math.max(0, (v.z / L) * 100)) + '%'));
     this.rankT -= dt;
@@ -158,6 +176,7 @@ export class HUD {
     const f = this.el?.('h-flash');
     if (!f) return;
     f.style.opacity = Math.min(0.6, pct / 8);
+    if (this.carIcon && pct > 0.4) { this.carIcon.classList.remove('hit'); void this.carIcon.offsetWidth; this.carIcon.classList.add('hit'); }
     clearTimeout(this.flashT);
     this.flashT = setTimeout(() => (f.style.opacity = 0), 120);
     if (navigator.vibrate && pct > 1.5) navigator.vibrate(Math.min(200, pct * 25));
@@ -169,4 +188,32 @@ function carIcon(def) {
   return moto
     ? '<svg viewBox="0 0 64 32"><circle cx="12" cy="24" r="7" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="52" cy="24" r="7" fill="none" stroke="currentColor" stroke-width="3"/><path d="M12 24 L26 12 L40 12 L52 24 M30 12 L36 4 L44 6" fill="none" stroke="currentColor" stroke-width="3"/></svg>'
     : `<svg viewBox="0 0 64 32"><path d="M4 22 L6 14 L18 12 L26 4 L44 4 L52 12 L60 14 L60 22 Z" fill="currentColor"/>${def.legendary ? '<path d="M18 2 L50 2" stroke="#ccc" stroke-width="2"/>' : ''}<circle cx="16" cy="24" r="6" fill="#111" stroke="currentColor" stroke-width="2"/><circle cx="48" cy="24" r="6" fill="#111" stroke="currentColor" stroke-width="2"/></svg>`;
+}
+
+// Cars get the illustrated clean / dented / wrecked stickers (cross-faded by damage); motorcycles
+// keep the line icon.
+function carStates(def) {
+  if (def.kind === 'moto') return `<div class="car-icon" id="h-caricon">${carIcon(def)}</div>`;
+  return `<div class="car-icon art" id="h-caricon" data-state="0">${[carClean, carDented, carWrecked].map((src, i) => `<img src="${src}" data-s="${i}" alt="">`).join('')}</div>`;
+}
+
+// Illustrated dial face with ticks, numbers, red zone and needle drawn on top so they are exact.
+function dial() {
+  const ticks = [];
+  for (let v = 0; v <= DIAL_MAX; v += 10) {
+    const a = (dialAngle(v) - 90) * Math.PI / 180, major = v % 20 === 0;
+    const r1 = major ? 37 : 40, r2 = 44;
+    ticks.push(`<line x1="${50 + Math.cos(a) * r1}" y1="${50 + Math.sin(a) * r1}" x2="${50 + Math.cos(a) * r2}" y2="${50 + Math.sin(a) * r2}" stroke="${v >= 120 ? '#ff4d4d' : '#f6f1e3'}" stroke-width="${major ? 2 : 1}"/>`);
+    if (major) ticks.push(`<text x="${50 + Math.cos(a) * 29}" y="${50 + Math.sin(a) * 29 + 3}">${v}</text>`);
+  }
+  const arc = (from, to, r) => {
+    const p = v => { const a = (dialAngle(v) - 90) * Math.PI / 180; return `${50 + Math.cos(a) * r} ${50 + Math.sin(a) * r}`; };
+    return `M ${p(from)} A ${r} ${r} 0 0 1 ${p(to)}`;
+  };
+  return `<div class="dial" style="background-image:url(${dialFace})"><svg viewBox="0 0 100 100">
+    <path d="${arc(120, DIAL_MAX, 45.5)}" stroke="#e63946" stroke-width="4" fill="none"/>
+    ${ticks.join('')}
+    <g id="h-needle" class="needle"><path d="M 48.6 52 L 50 12 L 51.4 52 Z" fill="#ff3b30" stroke="#111" stroke-width=".6"/></g>
+    <circle cx="50" cy="50" r="5.5" fill="#ffd23f" stroke="#111" stroke-width="1.5"/>
+  </svg></div>`;
 }

@@ -78,7 +78,7 @@ export class Race {
     this.vehicles = [];
     const mk = async (d, opts, slot) => {
       const x = terrain.cx(slot.z) + slot.u;
-      const glb = await loadVehicleGLB(d.id, this.app.renderer);
+      const glb = await loadVehicleGLB(d.id, this.app.renderer, this.quality.name === 'low');
       const v = new Vehicle(this, d, { ...opts, glb, pos: { x, y: terrain.height(x, slot.z), z: slot.z }, heading: terrain.heading(slot.z) });
       this.vehicles.push(v);
       return v;

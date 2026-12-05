@@ -6,5 +6,9 @@ dist/
 assets/**/*.fbx
 assets/**/*.FBX
 assets/**/*.blend
+assets/**/*.glb
+assets/**/*.gltf
 .claude/
 tests/e2e/shots/
+# raw texture downloads (Poly Haven 1k JPG); the WebP copies in public/assets/textures are shipped
+assets/textures/*.jpg

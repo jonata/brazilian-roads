@@ -39,13 +39,18 @@ export async function initCharacters(renderer) {
 }
 
 // Loaded lazily (per route / per selected vehicle) and cached.
-export async function loadVehicleGLB(id, renderer) {
+// `lod` picks the simplified copy (fewer triangles, 512 px textures) the pipeline writes next to it.
+export async function loadVehicleGLB(id, renderer, lod = false) {
   const m = await loadManifest();
   const entry = m.vehicles[id];
   if (!entry) return null;
-  if (!cache.has(entry.file)) cache.set(entry.file, getLoader(renderer).loadAsync(BASE + entry.file).then(g => g.scene).catch(() => null));
-  const scene = await cache.get(entry.file);
-  return scene ? scene.clone(true) : null;
+  const file = lod ? entry.file.replace(/\.glb$/, '.lod1.glb') : entry.file;
+  if (!cache.has(file)) cache.set(file, getLoader(renderer).loadAsync(BASE + file).then(g => g.scene).catch(() => null));
+  const scene = await cache.get(file);
+  if (!scene) return null;
+  const c = scene.clone(true);
+  c.userData.yaw = entry.yaw || 0;
+  return c;
 }
 
 export function missingAssets(vehicles) {

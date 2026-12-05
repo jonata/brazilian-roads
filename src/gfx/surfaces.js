@@ -81,6 +81,34 @@ export function asphaltMaps() {
   return maps;
 }
 
+// Scanned PBR sets (Poly Haven, CC0) in public/assets/textures/, 1024² WebP. `avg` is the mean
+// albedo, so a set can be tinted to any target colour (color = target / avg).
+export const PHOTO_SETS = {
+  asphalt: { name: 'asphalt_02', avg: [0.355, 0.352, 0.332] },
+  grass: { name: 'aerial_grass_rock', avg: [0.446, 0.381, 0.143] },
+  laterite: { name: 'red_laterite_soil_stones', avg: [0.396, 0.244, 0.182] },
+  leaves: { name: 'forest_leaves_02', avg: [0.557, 0.440, 0.229] },
+};
+
+const loader = new THREE.TextureLoader();
+
+function photo(file, srgb) {
+  const t = loader.load(import.meta.env.BASE_URL + 'assets/textures/' + file);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
+// { map, normal, rough, avg } for a PHOTO_SETS key; textures fill in once loaded.
+export function photoSet(key) {
+  if (cache.has('photo' + key)) return cache.get('photo' + key);
+  const { name, avg } = PHOTO_SETS[key];
+  const set = { map: photo(name + '_diff.webp', true), normal: photo(name + '_nor.webp'), rough: photo(name + '_rough.webp'), avg: new THREE.Color().setRGB(...avg, THREE.SRGBColorSpace) };
+  cache.set('photo' + key, set);
+  return set;
+}
+
 // Low-frequency mask: puddles where it is high, used in world space (one tile ≈ 30 m).
 export function puddleMask() {
   if (cache.has('puddle')) return cache.get('puddle');
@@ -96,17 +124,28 @@ export const surfaceUniforms = { uWet: { value: 0 }, tPuddle: { value: null } };
 
 // Patch a MeshStandardMaterial with world-space wetness and large-scale colour variation.
 // `puddles` lets standing water form (roads); terrain only darkens and gets a sheen.
-export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08 } = {}) {
+// `detail` multiplies a photo albedo in world space (tile `detailScale` metres) onto the
+// asphalt strip of the road texture (u between 1/14 and 13/14), normalised by its mean colour.
+export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08, detail = null, detailScale = 2.4 } = {}) {
   surfaceUniforms.tPuddle.value ||= puddleMask();
   material.onBeforeCompile = sh => {
     sh.uniforms.uWet = surfaceUniforms.uWet;
     sh.uniforms.tPuddle = surfaceUniforms.tPuddle;
+    if (detail) {
+      sh.uniforms.tDetail = { value: detail.map };
+      sh.uniforms.uDetailAvg = { value: detail.avg };
+    }
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform float uWet;\nuniform sampler2D tPuddle;\nfloat gPuddle;')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nuniform float uWet;\nuniform sampler2D tPuddle;\nfloat gPuddle;${detail ? '\nuniform sampler2D tDetail;\nuniform vec3 uDetailAvg;' : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        ${detail ? `{
+          float strip = smoothstep(0.065, 0.08, vMapUv.x) * smoothstep(0.935, 0.92, vMapUv.x);
+          vec3 det = texture2D(tDetail, vWPos.xz / ${detailScale.toFixed(2)}).rgb / uDetailAvg;
+          diffuseColor.rgb *= mix(vec3(1.0), clamp(det, 0.0, 2.0), strip);
+        }` : ''}
         float macroN = texture2D(tPuddle, vWPos.xz / 90.0).r;
         diffuseColor.rgb *= 1.0 + (macroN - 0.5) * ${macro.toFixed(3)};
         float pm = texture2D(tPuddle, vWPos.xz / 31.0 + 0.37).r;
@@ -118,6 +157,6 @@ export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08 
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45, gPuddle);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, max(gPuddle, uWet * 0.5)));');
   };
-  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss;
+  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss + !!detail + detailScale;
   return material;
 }

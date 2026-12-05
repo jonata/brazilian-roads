@@ -1,9 +1,9 @@
 // Visual world for a route: road and terrain meshes, scenery, signs, start/finish arches.
 import * as THREE from 'three';
 import { sampleGrid, roadColumns, terrainColumns } from './groundPhysics.js';
-import { roadTexture, groundTexture, signTexture } from '../gfx/textures.js';
+import { roadTexture, signTexture } from '../gfx/textures.js';
 import { scatter } from '../gfx/bake.js';
-import { asphaltMaps, wettable } from '../gfx/surfaces.js';
+import { asphaltMaps, photoSet, wettable } from '../gfx/surfaces.js';
 import * as P from './props.js';
 import { naturalTree } from './trees.js';
 import { ROAD_HALF, mulberry32 } from './terrain.js';
@@ -39,9 +39,10 @@ export function buildTrack(scene, terrain, route, quality, lang) {
 
   // ---- road ----
   const asphalt = asphaltMaps();
-  const roadMat = wettable(new THREE.MeshStandardMaterial({ map: roadTexture(), vertexColors: true, roughness: 1, metalness: 0, normalMap: asphalt.normal, roughnessMap: asphalt.rough, normalScale: new THREE.Vector2(0.9, 0.9) }), { macro: 0.18 });
-  // the micro-relief tiles every ~2 m whatever the colour texture does
-  for (const t of [asphalt.normal, asphalt.rough]) t.repeat.set(7, 5);
+  // scanned asphalt: relief and roughness tile every ~2 m, albedo grain is laid in world space
+  const scan = photoSet('asphalt');
+  const roadMat = wettable(new THREE.MeshStandardMaterial({ map: roadTexture(), vertexColors: true, roughness: 1, metalness: 0, normalMap: scan.normal, roughnessMap: scan.rough, normalScale: new THREE.Vector2(1, 1) }), { macro: 0.18, detail: quality.surfaceMaps ? scan : null });
+  for (const t of [scan.normal, scan.rough]) t.repeat.set(6, 4.5);
   const cols = roadColumns(quality.roadStep);
   const dz = quality.roadDz;
   for (let z = terrain.start; z < terrain.end; z += 100) {
@@ -58,9 +59,16 @@ export function buildTrack(scene, terrain, route, quality, lang) {
   }
 
   // ---- terrain ----
-  const kind = theme.roadside === 'sertao' ? 'dirt' : 'grass';
-  const gt = groundTexture('#' + new THREE.Color(theme.ground).getHexString(), kind);
-  const terMat = wettable(new THREE.MeshStandardMaterial({ map: gt, roughness: 1 }), { puddles: false, macro: 0.55, gloss: 0.45 });
+  // scanned ground tinted to the route's colour (color = ground / mean albedo of the scan)
+  const ground = photoSet({ sertao: 'laterite', jungle: 'leaves' }[theme.roadside] || 'grass');
+  // half hue shift, half brightness match, clamped: keeps the scan's own colour detail
+  const g0 = new THREE.Color(theme.ground), a = ground.avg;
+  const lum = c => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722, k = lum(g0) / lum(a);
+  const ch = (x, y) => THREE.MathUtils.clamp(0.5 * x / y + 0.5 * k, 0.45, 1.7);
+  const tint = new THREE.Color(ch(g0.r, a.r), ch(g0.g, a.g), ch(g0.b, a.b));
+  // Low quality keeps only the albedo: the extra lookups over the whole field cost weak GPUs most
+  const maps = quality.surfaceMaps ? { normalMap: ground.normal, roughnessMap: ground.rough } : {};
+  const terMat = wettable(new THREE.MeshStandardMaterial({ map: ground.map, ...maps, color: tint, roughness: 1 }), { puddles: false, macro: 0.55, gloss: 0.45 });
   const tcols = terrainColumns();
   for (let z = terrain.start - 100; z < terrain.end + 100; z += 200) {
     const s = sampleGrid(terrain, z, z + 200, 2.5, tcols, { skipInner: true, sink: 0.02 });

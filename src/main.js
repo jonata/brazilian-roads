@@ -7,6 +7,7 @@ import { PRESETS, detectQuality, FpsGovernor, isMobile } from './quality.js';
 import { HUD } from './ui/hud.js';
 import { Menus } from './ui/menus.js';
 import { Showroom } from './ui/showroom.js';
+import { setupImmersive, enterImmersive } from './ui/immersive.js';
 import { Race } from './game/race.js';
 import { STRINGS } from './data/text.js';
 import { initCharacters } from './assets.js';
@@ -90,6 +91,7 @@ class App {
   setMode(m) { this.mode = m; }
 
   async startRace(vehicleId, route) {
+    enterImmersive();
     this.audio.init();
     this.lastRace = { vehicleId, route };
     this.disposeRace();
@@ -224,6 +226,7 @@ async function boot() {
   if (bar) bar.style.width = '100%';
   document.getElementById('boot')?.remove();
   app.menus.main();
+  setupImmersive(app);
   app.loop();
   const unlock = () => { app.audio.init(); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); };
   window.addEventListener('pointerdown', unlock);

@@ -188,6 +188,7 @@ export class CarModel {
           const rack = ladderRack(L * 0.85);
           rack.position.set(0, hb + lowH + cabinH + 0.17, cabinZ + 0.1);
           rack.rotation.z = 0.05;
+          rack.userData.keepWithGLB = true; // the ladder is the joke: it stays on an imported Uno too
           this.body.add(rack);
           for (const x of [-0.55, 0.55]) for (const z of [-0.6, 0.6]) add(box(0.05, 0.12, 0.05, 0x333333), x, hb + lowH + cabinH + 0.08, cabinZ + z, false);
           const bar = box(W * 0.9, 0.04, 0.05, 0x333333);
@@ -350,18 +351,32 @@ export class CarModel {
     const hide = /badge|logo|emblem|brand|marca|plate_logo/i;
     scene.traverse(o => {
       if (hide.test(o.name)) o.visible = false;
-      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+      if (!o.isMesh) return;
+      o.castShadow = true; o.receiveShadow = true;
+      // transmissive glass makes three.js render the whole scene a second time every frame:
+      // plain alpha-blended glass reads the same at driving distance
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = Math.min(m.opacity, 0.35); m.depthWrite = false; }
+      }
     });
     const bb = new THREE.Box3().setFromObject(scene);
     const size = bb.getSize(new THREE.Vector3());
     const s = this.d.len / Math.max(size.z, size.x);
-    if (size.x > size.z) scene.rotation.y = Math.PI / 2;
+    scene.rotation.y = (size.x > size.z ? Math.PI / 2 : 0) + THREE.MathUtils.degToRad(scene.userData.yaw || 0);
     scene.scale.setScalar(s);
     const bb2 = new THREE.Box3().setFromObject(scene);
     const c = bb2.getCenter(new THREE.Vector3());
     scene.position.sub(c);
     scene.position.y += (bb2.max.y - bb2.min.y) / 2 - this.d.hgt / 2;
-    for (const m of this.deformables) m.visible = false;
+    // hide the whole procedural body, driver included (models differ in seat height); the Uno's
+    // ladder and the lamps stay, the lamps only while lit, as a glow over the model's own housings
+    this.glb = true;
+    const lamps = new Set([...this.lights.front, ...this.lights.rear]);
+    for (const o of this.body.children) if (!o.userData.keepWithGLB && !lamps.has(o)) o.visible = false;
+    for (const l of lamps) { l.scale.set(0.8, 0.8, 0.2); l.visible = false; }
+    // the model's roof sits at (height − hgt/2) in body space: rest the ladder rack on it
+    const roof = bb2.max.y - bb2.min.y - this.d.hgt / 2;
+    for (const o of this.body.children) if (o.userData.keepWithGLB) o.position.y = roof + 0.12;
     this.body.add(scene);
     const found = [];
     scene.traverse(o => { if (/wheel|tire|tyre|roda|pneu/i.test(o.name) && o.children.length === 0) found.push(o); });
@@ -415,7 +430,10 @@ export class CarModel {
   setHeadlights(on) {
     if (this.night === on) return;
     this.night = on;
-    for (const l of this.lights.front) if (!l.userData.broken) l.material.emissiveIntensity = on ? 9 : 0.6;
+    for (const l of this.lights.front) {
+      if (!l.userData.broken) l.material.emissiveIntensity = on ? 9 : 0.6;
+      if (this.glb) l.visible = on && !l.userData.broken;
+    }
     const b = !!this.brake;
     this.brake = undefined;
     this.setBrakeLights(b);
@@ -424,7 +442,10 @@ export class CarModel {
   setBrakeLights(on) {
     if (on === this.brake) return;
     this.brake = on;
-    for (const l of this.lights.rear) if (!l.userData.broken) l.material.emissiveIntensity = on ? (this.night ? 16 : 5) : this.night ? 4 : 0.3;
+    for (const l of this.lights.rear) {
+      if (!l.userData.broken) l.material.emissiveIntensity = on ? (this.night ? 16 : 5) : this.night ? 4 : 0.3;
+      if (this.glb) l.visible = (on || this.night) && !l.userData.broken;
+    }
   }
 
   update(dt, t) {

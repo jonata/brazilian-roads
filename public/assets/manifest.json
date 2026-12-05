@@ -1,0 +1,67 @@
+{
+  "vehicles": {
+    "ka": {
+      "file": "assets/vehicles/ka.glb",
+      "yaw": 180
+    },
+    "fusca": {
+      "file": "assets/vehicles/fusca.glb",
+      "yaw": 180
+    },
+    "gol": {
+      "file": "assets/vehicles/gol.glb",
+      "yaw": 180
+    },
+    "hilux": {
+      "file": "assets/vehicles/hilux.glb",
+      "yaw": 180
+    },
+    "kombi": {
+      "file": "assets/vehicles/kombi.glb"
+    },
+    "uno": {
+      "file": "assets/vehicles/uno.glb"
+    }
+  },
+  "props": {},
+  "characters": [],
+  "animations": [],
+  "credits": [
+    {
+      "asset": "Ford KA (ka)",
+      "author": "devPilot",
+      "url": "https://sketchfab.com/3d-models/f0aa29d54c2a4a08822eaf4703dcbbf7",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Beetle/Fusca (Version 1) (fusca)",
+      "author": "soujagah",
+      "url": "https://sketchfab.com/3d-models/cb6e82e73386448fb3b4e2dd25255a5e",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "2000 Volkswagen Gol (gol)",
+      "author": "Car Simulator 2-Preview (playmode280513)",
+      "url": "https://sketchfab.com/3d-models/3cea48f13077441d9102f3ed39d0fd03",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Toyota Hilux (hilux)",
+      "author": "David_Holiday",
+      "url": "https://sketchfab.com/3d-models/417915f419f945c8a424b2a7943eb25a",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Volkswagen Kombi Micro Bus (kombi)",
+      "author": "winterborn",
+      "url": "https://sketchfab.com/3d-models/d34fd744db1c4f84ad40c854ddbff9e9",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Fiat Uno 1994 (uno)",
+      "author": "ARDmation",
+      "url": "https://sketchfab.com/3d-models/e81d01b9513947ac9e223fff1e669eff",
+      "license": "CC BY 4.0"
+    }
+  ]
+}

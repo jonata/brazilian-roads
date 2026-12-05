@@ -1,4 +1,4 @@
-// All sound is synthesized with Web Audio: no audio files to download.
+// All sound is synthesized with Web Audio; the only optional files are the seller voice clips.
 // Engine per vehicle, impacts, horns, and a radio with three original generative stations.
 
 const ENGINE = {
@@ -145,18 +145,61 @@ export class Audio {
     for (const fr of [155, 196, 233]) this.tone(fr, 0.9, { type: 'sawtooth', gain: 0.06 * k, attack: 0.03 });
   }
 
+  // Street seller shouting. Recorded clips in public/assets/voice/<lang>_<product>.mp3 win; without
+  // them the best installed system voice is used (neural/"natural" voices first, robotic ones last).
   seller(product, lang) {
+    product = ['water', 'biscoito', 'charger'].includes(product) ? product : 'water';
+    if (this.ctx && this.playClip(`${lang === 'en' ? 'en' : 'pt'}_${product}`, () => this.speak(product, lang))) return;
+    this.speak(product, lang);
+  }
+
+  speak(product, lang) {
     if (!('speechSynthesis' in window)) return;
     const lines = lang === 'en'
       ? { water: 'Cold water! Three for five!', biscoito: 'Biscuits! Get your biscuits!', charger: 'Phone charger! Any phone!' }
       : { water: 'Olha a água! Água geladinha! Três é cinco!', biscoito: 'Olha o Biscoito Globo! Doce e salgado!', charger: 'Carregador! Serve em todo celular!' };
     try {
-      const u = new SpeechSynthesisUtterance(lines[product] || lines.water);
+      const u = new SpeechSynthesisUtterance(lines[product]);
       u.lang = lang === 'en' ? 'en-US' : 'pt-BR';
-      u.rate = 1.15; u.pitch = 1.2; u.volume = Math.min(1, this.vol.sfx * this.vol.master);
+      const v = this.bestVoice(u.lang);
+      if (v) u.voice = v;
+      u.rate = 1.05; u.pitch = 1; u.volume = Math.min(1, this.vol.sfx * this.vol.master);
       speechSynthesis.cancel();
       speechSynthesis.speak(u);
     } catch { /* speech not available */ }
+  }
+
+  bestVoice(lang) {
+    const voices = speechSynthesis.getVoices();
+    const base = lang.slice(0, 2);
+    const score = v => (v.lang.replace('_', '-') === lang ? 4 : v.lang.startsWith(base) ? 2 : -99)
+      + (/natural|neural|online|enhanced|premium|siri/i.test(v.name) ? 6 : 0)
+      + (/google/i.test(v.name) ? 3 : 0)
+      + (/espeak|robot|compact/i.test(v.name) ? -5 : 0)
+      + (v.localService ? 0 : 1);
+    return voices.filter(v => score(v) > 0).sort((a, b) => score(b) - score(a))[0] || null;
+  }
+
+  // Decoded voice clips, fetched once; a missing file is remembered so it is not retried.
+  playClip(name, fallback) {
+    this.clips ||= {};
+    const c = this.clips[name];
+    if (c === undefined) {
+      this.clips[name] = null;
+      fetch(import.meta.env.BASE_URL + `assets/voice/${name}.mp3`)
+        .then(r => (r.ok ? r.arrayBuffer() : Promise.reject()))
+        .then(b => this.ctx.decodeAudioData(b))
+        .then(buf => { this.clips[name] = buf; this.playClip(name); })
+        .catch(() => { this.clips[name] = false; fallback?.(); });
+      return true;
+    }
+    if (!c) return c === null;
+    const src = this.ctx.createBufferSource();
+    src.buffer = c;
+    const g = this.ctx.createGain(); g.gain.value = 1.2;
+    src.connect(g).connect(this.sfx);
+    src.start();
+    return true;
   }
 
   // ---- radio ----
