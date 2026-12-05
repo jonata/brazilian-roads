@@ -1,0 +1,84 @@
+// Turns a route's obstacle mix into concrete placements and carves the terrain features.
+import { LANE_OFFSET, ROAD_HALF } from './terrain.js';
+
+const POTHOLES = {
+  pothole_s: { r: [0.5, 0.75], depth: 0.13 },
+  pothole_m: { r: [0.9, 1.3], depth: 0.22 },
+  cratera: { r: [2.0, 2.8], depth: 0.42, sz: 0.7 },
+  pothole_fish: { r: [1.4, 1.6], depth: 0.4, water: true },
+  pothole_banana: { r: [1.1, 1.3], depth: 0.5 },
+  pothole_picnic: { r: [2.3, 2.5], depth: 0.75 },
+};
+
+export function planLayout(terrain, route, rnd) {
+  const scale = route.scale || 1;
+  const spawns = [];
+  const fixedZones = [];
+  const lanePos = () => (rnd() < 0.5 ? -1 : 1) * LANE_OFFSET + (rnd() - 0.5) * 2.4;
+
+  // fixed events first
+  for (const f of route.fixed || []) {
+    const z = Math.round(f.at * terrain.length);
+    const len = f.len || 30;
+    fixedZones.push([z - 25, z + len + 15]);
+    if (['dirt', 'mud', 'flood', 'obras'].includes(f.type)) terrain.segments.push({ type: f.type, z0: z, z1: z + len });
+    if (f.type === 'obras') {
+      const side = rnd() < 0.5 ? -1 : 1;
+      spawns.push({ type: 'obras', z, len, side });
+      for (let k = 0; k < 4; k++) addPothole(terrain, 'pothole_m', z + 15 + k * (len - 25) / 4, side * LANE_OFFSET + (rnd() - 0.5), rnd, scale, spawns);
+    } else if (!['dirt', 'mud', 'flood'].includes(f.type)) spawns.push({ type: f.type, z, limit: f.limit, len });
+  }
+  const blocked = z => fixedZones.some(([a, b]) => z > a && z < b);
+
+  const entries = Object.entries(route.mix);
+  const total = entries.reduce((s, [, w]) => s + w, 0);
+  const step = 24 / (route.density || 1);
+  let z = 70;
+  while (z < terrain.length - 40) {
+    if (!blocked(z)) {
+      let r = rnd() * total, type = entries[0][0];
+      for (const [t, w] of entries) { if ((r -= w) <= 0) { type = t; break; } }
+      placeOne(terrain, type, z, rnd, scale, spawns, lanePos);
+      // potholes come in families
+      if (type.startsWith('pothole') && rnd() < 0.45) placeOne(terrain, 'pothole_s', z + 3 + rnd() * 4, rnd, scale, spawns, lanePos);
+    }
+    z += step * (0.6 + rnd() * 0.8);
+  }
+  // roadside life that doesn't block: extra sellers/ETs at the shoulders
+  return spawns;
+}
+
+function addPothole(terrain, type, z, u, rnd, scale, spawns) {
+  const p = POTHOLES[type];
+  const r = (p.r[0] + rnd() * (p.r[1] - p.r[0])) * scale;
+  const f = { type: 'pothole', kind: type, z, u: Math.max(-ROAD_HALF + r * 0.6, Math.min(ROAD_HALF - r * 0.6, u)), r, depth: p.depth * Math.sqrt(scale), sz: p.sz, water: p.water };
+  if (rnd() < 0.12 && type !== 'pothole_picnic') f.painted = true;
+  terrain.addFeature(f);
+  if (type !== 'pothole_s' || rnd() < 0.15) spawns.push({ type, z, u: f.u, r: f.r, feature: f, branch: type === 'pothole_m' && rnd() < 0.35, warn: rnd() < 0.25 });
+  return f;
+}
+
+function placeOne(terrain, type, z, rnd, scale, spawns, lanePos) {
+  if (POTHOLES[type]) {
+    let u = lanePos();
+    if (type === 'cratera' || type === 'pothole_picnic') u = (rnd() < 0.5 ? -1 : 1) * (1 + rnd() * 2.5);
+    addPothole(terrain, type, z, u, rnd, scale, spawns);
+    return;
+  }
+  switch (type) {
+    case 'lombada': {
+      const f = { type: 'bump', z, w: 1.1 * Math.min(scale, 1.6), h: 0.12 * Math.min(scale, 1.8), painted: rnd() < 0.35 };
+      terrain.addFeature(f);
+      spawns.push({ type, z, feature: f, warn: rnd() < 0.3 });
+      break;
+    }
+    case 'tartarugas': spawns.push({ type, z }); break;
+    case 'dirt': case 'mud': {
+      const len = 35 + rnd() * 40;
+      if (!terrain.segmentAt(z) && !terrain.segmentAt(z + len)) terrain.segments.push({ type, z0: z, z1: z + len });
+      break;
+    }
+    default:
+      spawns.push({ type, z, u: lanePos(), side: rnd() < 0.5 ? -1 : 1, seed: rnd() });
+  }
+}

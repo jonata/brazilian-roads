@@ -1,0 +1,374 @@
+// One race session: builds the route world, runs physics and rules, reports results.
+import * as THREE from 'three';
+import R from '@dimforge/rapier3d-compat';
+import { Terrain, mulberry32, LANE_OFFSET } from '../world/terrain.js';
+import { planLayout } from '../world/layout.js';
+import { buildGroundColliders } from '../world/groundPhysics.js';
+import { buildTrack } from '../world/track.js';
+import { Obstacles } from '../world/obstacles.js';
+import { Environment } from '../world/environment.js';
+import { Particles } from '../fx/particles.js';
+import { Vehicle } from '../vehicle/vehicle.js';
+import { AIDriver } from '../vehicle/ai.js';
+import { CameraRig } from './cameras.js';
+import { Replay } from './replay.js';
+import { Post } from '../gfx/post.js';
+import { getVehicle, AI_DRIVERS } from '../data/vehicles.js';
+import { loadVehicleGLB } from '../assets.js';
+import * as P from '../world/props.js';
+
+const STEP = 1 / 60;
+
+export class Race {
+  constructor(app, { vehicleId, route }) {
+    this.app = app;
+    this.lang = app.settings.lang;
+    this.audio = app.audio;
+    this.route = route;
+    this.vehicleId = vehicleId;
+    this.quality = app.quality;
+    this.time = 0;
+    this.raceTime = 0;
+    this.state = 'loading';
+    this.debris = [];
+    this.patience = 1;
+    this.overtimeAcc = 0;
+    this.patienceHits = 0;
+  }
+
+  async load(progress) {
+    progress(0.05);
+    const scene = (this.scene = new THREE.Scene());
+    const world = (this.world = new R.World({ x: 0, y: -9.81, z: 0 }));
+    world.timestep = STEP;
+    this.R = R;
+    this.eventQueue = new R.EventQueue(true);
+    const seed = Math.floor(Math.random() * 1e6);
+    const rnd = mulberry32(seed);
+    const terrain = (this.terrain = new Terrain(this.route, seed % 97 + 1));
+    const spawns = planLayout(terrain, this.route, rnd);
+    progress(0.2);
+    await frame();
+    const ground = buildGroundColliders(world, R, terrain);
+    this.groundHandles = new Set(ground.colliders.map(c => c.handle));
+    progress(0.4);
+    await frame();
+    this.track = buildTrack(scene, terrain, this.route, this.quality, this.lang);
+    progress(0.6);
+    await frame();
+    this.env = new Environment(scene, this.app.renderer, this.route, this.quality);
+    scene.environment = this.app.envMap(this.route.theme.time);
+    scene.environmentIntensity = this.env.night ? 0.2 : this.route.theme.time === 'dusk' ? 0.55 : 0.75;
+    this.particles = new Particles(scene, this.quality.particles);
+    this.obstacles = new Obstacles({ scene, world, R, terrain, route: this.route, particles: this.particles, audio: this.audio, lang: this.lang, race: this });
+    this.obstacles.spawnAll(spawns);
+    progress(0.7);
+
+    // grid: player starts at the back (the trucker is right behind you)
+    const def = getVehicle(this.vehicleId);
+    const ais = shuffle(AI_DRIVERS.filter(a => a.vehicle !== def.id), rnd).slice(0, this.quality.aiCount);
+    const slots = [];
+    for (let i = 0; i <= ais.length; i++) slots.push({ z: 8 + Math.floor(i / 2) * 9, u: i % 2 ? LANE_OFFSET : -LANE_OFFSET });
+    slots.reverse();
+    this.vehicles = [];
+    const mk = async (d, opts, slot) => {
+      const x = terrain.cx(slot.z) + slot.u;
+      const glb = await loadVehicleGLB(d.id, this.app.renderer);
+      const v = new Vehicle(this, d, { ...opts, glb, pos: { x, y: terrain.height(x, slot.z), z: slot.z }, heading: terrain.heading(slot.z) });
+      this.vehicles.push(v);
+      return v;
+    };
+    this.player = await mk(def, { isPlayer: true, name: this.lang === 'en' ? 'You' : 'Você' }, slots[slots.length - 1]);
+    for (let i = 0; i < ais.length; i++) {
+      const a = ais[i];
+      await mk(getVehicle(a.vehicle), { name: a.name, ai: new AIDriver(a, rnd) }, slots[i]);
+    }
+    this.vehicleByCollider = new Map(this.vehicles.map(v => [v.phys.collider.handle, v]));
+    progress(0.85);
+
+    // the impatient trucker
+    this.truck = bitrem();
+    this.truck.visible = false;
+    scene.add(this.truck);
+    this.truckZ = -30;
+
+    this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, this.quality.far + 400);
+    this.rig = new CameraRig(this.camera);
+    this.rig.set(this.app.settings.camera || 0);
+    this.replay = new Replay(this.vehicles);
+    this.app.renderer.__scene = scene;
+    this.app.renderer.__camera = this.camera;
+    this.post = new Post(this.app.renderer, scene, this.camera, this.quality);
+    this.resize();
+    // compile shaders up-front to avoid hitches on the first frames
+    this.rig.update(0.016, this.player);
+    this.app.renderer.compile(scene, this.camera);
+    progress(1);
+    this.state = 'countdown';
+    this.countdown = 3.5;
+    this.audio.startEngine(def);
+  }
+
+  resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.post?.setSize(w, h);
+    this.particles?.setScale(h);
+  }
+
+  say(text, pos, color = '#fff', scale = 1) { this.app.hud.floater(text, pos, color, scale, this.camera); }
+  shake(a) { this.rig.shake(a); }
+
+  penalty(v, cat, pct, msg) {
+    v.addDamage(cat, pct, { msg });
+    if (v.isPlayer) this.audio.flash();
+  }
+
+  onPlayerHit(cat, pct) {
+    this.app.hud.flashDamage(pct);
+  }
+
+  update(dt) {
+    if (this.state === 'paused' || this.state === 'loading') return;
+    dt = Math.min(dt, 0.05);
+    this.time += dt;
+    const input = this.app.input.poll(dt);
+    const p = this.player;
+
+    if (this.state === 'countdown') {
+      const before = Math.ceil(this.countdown);
+      this.countdown -= dt;
+      const now = Math.ceil(this.countdown);
+      if (now !== before && now <= 3) { this.app.hud.countdown(now > 0 ? String(now) : null); this.audio.countdown(false); }
+      if (this.countdown <= 0) {
+        this.state = 'racing';
+        for (const v of this.vehicles) v.phys.input.hold = false;
+        this.app.hud.countdown('GO');
+        this.audio.countdown(true);
+      }
+      for (const v of this.vehicles) Object.assign(v.phys.input, { throttle: 0, brake: 0, steer: 0, handbrake: 0, hold: true });
+    } else if (this.state === 'racing' || this.state === 'finished') {
+      this.raceTime += dt;
+      for (const v of this.vehicles) v.phys.input.hold = false;
+      if (!p.finished) Object.assign(p.phys.input, input);
+      else Object.assign(p.phys.input, { throttle: 0, brake: 0.6, steer: 0, handbrake: 0 });
+      for (const v of this.vehicles) if (v.ai && !v.finished) v.ai.drive(v, dt, this);
+      for (const v of this.vehicles) if (v.finished && v.ai) Object.assign(v.phys.input, { throttle: 0, brake: 0.5, steer: 0 });
+    }
+
+    // fixed-step physics
+    this.acc = (this.acc || 0) + dt;
+    let steps = 0;
+    while (this.acc >= STEP && steps < 4) {
+      for (const v of this.vehicles) v.update(STEP, this.time, this.obstacles);
+      this.world.step(this.eventQueue);
+      this.drainEvents();
+      this.acc -= STEP;
+      steps++;
+    }
+    if (steps === 4) this.acc = 0;
+
+    const ctx = { player: p, vehicles: this.vehicles };
+    this.obstacles.update(dt, this.time, ctx);
+    for (const v of this.vehicles) v.sync(this.time, dt);
+    this.updateDebris(dt);
+    this.particles.update(dt);
+    if (this.state !== 'countdown') this.rules(dt);
+
+    const pp = p.model.root.position;
+    const progress = Math.min(1, Math.max(0, p.z / this.terrain.length));
+    const msg = this.env.tick(dt, pp, progress, this.lang);
+    if (msg) this.app.hud.banner(msg);
+    // headlights follow the player
+    const fwd = new THREE.Vector3(0, -0.15, 1).applyQuaternion(p.model.root.quaternion);
+    this.env.headlight.position.copy(pp).add(new THREE.Vector3(0, 0.8, 0)).addScaledVector(fwd, 1.5);
+    this.env.headlight.target.position.copy(pp).addScaledVector(fwd, 20);
+    if (this.env.night) for (const v of this.vehicles) v.model.setHeadlights(true);
+    if (this.track.group.userData.ufo) {
+      const u = this.track.group.userData.ufo;
+      u.rotation.y += dt;
+      u.position.y += Math.sin(this.time * 2) * 0.02;
+      u.position.z = Math.min(this.terrain.length, p.z + 60 + Math.sin(this.time * 0.3) * 30);
+      u.position.x = this.terrain.cx(u.position.z) - 25 + Math.sin(this.time * 0.5) * 10;
+    }
+    this.replay.record(dt, this.time);
+    this.audio.updateEngine(p.speed, p.phys.topSpeed, p.phys.input.throttle);
+    this.rig.update(dt, p);
+    this.app.hud.update(this, dt);
+    this.app.governor?.sample(dt);
+  }
+
+  drainEvents() {
+    this.eventQueue.drainCollisionEvents((h1, h2, started) => {
+      if (!started) return;
+      const v1 = this.vehicleByCollider.get(h1), v2 = this.vehicleByCollider.get(h2);
+      if (v1 && v2) {
+        const a = v1.phys.body.linvel(), b = v2.phys.body.linvel();
+        v1.onCollision({ cat: 'car' }, b);
+        v2.onCollision({ cat: 'car' }, a);
+        if (v1.isPlayer || v2.isPlayer) this.audio.honk(false, (v1.isPlayer ? v2 : v1).def.kind === 'moto');
+        return;
+      }
+      const v = v1 || v2;
+      if (!v) return;
+      const other = v1 ? h2 : h1;
+      const info = this.obstacles.byCollider.get(other);
+      if (info) {
+        v.onCollision(info);
+        this.obstacles.onHit(info, v);
+      }
+    });
+  }
+
+  rules(dt) {
+    const p = this.player;
+    const L = this.terrain.length;
+    for (const v of this.vehicles) {
+      if (!v.finished && v.z >= L) {
+        v.finished = true;
+        v.finishTime = this.raceTime;
+        if (v.isPlayer) this.finish();
+      }
+    }
+    if (this.state !== 'racing' || p.finished) return;
+    // the trucker behind: patience drains when you crawl
+    const kmh = p.speed * 3.6;
+    const rate = kmh < 25 ? (25 - kmh) / 25 * 0.12 : -0.08;
+    const inZone = this.obstacles.stopRequest(p) !== null;
+    if (!inZone) this.patience = Math.max(0, Math.min(1, this.patience - rate * dt));
+    if (this.patience < 0.5) {
+      this.honkT = (this.honkT || 0) - dt;
+      if (this.honkT <= 0) { this.audio.truckHorn(1.3 - this.patience); this.honkT = 0.5 + this.patience * 4; }
+    }
+    if (this.patience <= 0) {
+      this.patience = 0.65;
+      this.patienceHits++;
+      p.phys.body.applyImpulse(new THREE.Vector3(0, 0.5, 4).applyQuaternion(p.quat()).multiplyScalar(p.def.mass), true);
+      this.penalty(p, 'patience', 4, this.lang === 'en' ? 'The trucker gave you a nudge! +4%' : 'O caminhoneiro deu aquela encostada! +4%');
+      this.shake(1);
+    }
+    // truck visual tracks the player when patience is low
+    const want = p.z - 9 - this.patience * 30;
+    this.truckZ += (want - this.truckZ) * Math.min(1, dt * 1.5);
+    this.truck.visible = this.patience < 0.85;
+    const tx = this.terrain.cx(this.truckZ) + p.u;
+    this.truck.position.set(tx, this.terrain.height(tx, this.truckZ), this.truckZ);
+    this.truck.rotation.y = this.terrain.heading(this.truckZ);
+    // time limit: after it, the tow-truck fee ticks
+    if (this.raceTime > this.route.timeLimit) {
+      this.overtimeAcc += dt;
+      if (this.overtimeAcc >= 2) {
+        this.overtimeAcc = 0;
+        p.addDamage('overtime', 1, { msg: this.lang === 'en' ? 'Tow truck fee +1%' : 'Diária do guincho +1%' });
+      }
+      if (this.raceTime > this.route.timeLimit + 60) { p.towed = true; this.finish(); }
+    }
+    if (this.route.fogRoute) {
+      this.gpsT = (this.gpsT || 0) - dt;
+      if (this.gpsT <= 0) { this.gpsT = 7; this.app.hud.gps(this.lang === 'en' ? 'Recalculating...' : 'Recalculando...'); }
+    }
+  }
+
+  finish() {
+    if (this.state === 'finished' || this.state === 'results') return;
+    this.state = 'finished';
+    this.replay.flush();
+    const p = this.player;
+    if (!p.finished) { p.finished = true; p.finishTime = this.raceTime; }
+    this.app.hud.countdown(p.towed ? (this.lang === 'en' ? 'TOWED' : 'GUINCHADO') : (this.lang === 'en' ? 'ARRIVED!' : 'CHEGOU!'));
+    setTimeout(() => this.app.showResults(this.results()), 2500);
+  }
+
+  results() {
+    const L = this.terrain.length;
+    const rows = this.vehicles.map(v => {
+      let damage = v.damage, time = v.finishTime, estimated = false;
+      if (!v.finished) {
+        // project what's left of their journey from how it went so far
+        const frac = Math.max(0.05, v.z / L);
+        damage = Math.min(100, v.damage / frac);
+        time = this.raceTime / frac;
+        estimated = true;
+      }
+      return { name: v.name, vehicle: v.def.name, damage, time, estimated, isPlayer: v.isPlayer, towed: v.towed };
+    });
+    rows.sort((a, b) => (a.towed - b.towed) || (a.damage - b.damage) || (a.time - b.time));
+    const p = this.player;
+    const invoice = [...p.invoice.values()].map(i => ({ ...i, cost: (i.pct / 100) * p.def.repairBase * 2 })).sort((a, b) => b.cost - a.cost);
+    return { route: this.route, vehicle: p.def, rows, invoice, damage: p.damage, time: p.finishTime, towed: !!p.towed, position: rows.findIndex(r => r.isPlayer) + 1, hasReplay: !!this.replay.clip };
+  }
+
+  updateDebris(dt) {
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i];
+      d.life -= dt;
+      const t = d.body.translation(), r = d.body.rotation();
+      d.mesh.position.set(t.x, t.y, t.z);
+      d.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+      if (d.life <= 0) {
+        this.scene.remove(d.mesh);
+        this.world.removeRigidBody(d.body);
+        this.debris.splice(i, 1);
+      }
+    }
+  }
+
+  render() {
+    const speed = Math.abs(this.player?.speed || 0);
+    if (this.post?.enabled) this.post.render(speed, this.env.night);
+    else this.app.renderer.render(this.scene, this.camera);
+  }
+
+  // Replay mode: drive the models from the recorded clip with the orbit camera.
+  startReplay() {
+    if (!this.replay.clip) return false;
+    this.state = 'replay';
+    this.replayF = 0;
+    this.rig.set(5);
+    return true;
+  }
+
+  updateReplay(dt) {
+    const c = this.replay.clip;
+    const hitF = c.hitIndex;
+    // slow motion around the impact
+    const near = Math.abs(this.replayF - hitF) < 15;
+    this.replayF += dt * Replay.HZ * (near ? 0.25 : 1);
+    if (this.replayF >= c.frames.length - 1) this.replayF = 0;
+    this.replay.apply(this.replayF);
+    this.particles.update(dt);
+    this.rig.update(dt, this.player, near ? 'orbit' : 'chase');
+  }
+
+  dispose() {
+    this.audio.stopEngine();
+    this.scene.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+    });
+    this.world.free();
+    this.eventQueue.free();
+  }
+}
+
+function frame() { return new Promise(r => requestAnimationFrame(() => r())); }
+
+function shuffle(a, rnd) {
+  a = a.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+function bitrem() {
+  const g = new THREE.Group();
+  const cab = P.box(2.5, 2.8, 2.6, 0xd9342b); cab.position.set(0, 1.9, 1.6); g.add(cab);
+  const glass = P.box(2.3, 0.9, 0.05, 0x1c2733); glass.position.set(0, 2.6, 2.92); g.add(glass);
+  const grill = P.box(2.2, 0.8, 0.05, 0xcccccc, { metalness: 0.8, roughness: 0.3 }); grill.position.set(0, 1.0, 2.92); g.add(grill);
+  for (const x of [-0.9, 0.9]) { const l = P.box(0.35, 0.2, 0.05, 0xfff6d5, { emissive: 0xfff2c0, emissiveIntensity: 2 }); l.position.set(x, 1.0, 2.95); g.add(l); }
+  const trailer = P.box(2.6, 3.2, 11, 0xe9e4d8); trailer.position.set(0, 2.2, -5.4); g.add(trailer);
+  for (const z of [1.6, -2.5, -8]) for (const x of [-1.15, 1.15]) { const w = P.cyl(0.55, 0.55, 0.4, 0x1a1a1a, 12); w.rotation.z = Math.PI / 2; w.position.set(x, 0.55, z); g.add(w); }
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.5), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  sign.position.set(0, 3.05, 2.93);
+  g.add(sign);
+  return g;
+}

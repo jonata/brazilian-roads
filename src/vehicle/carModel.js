@@ -1,0 +1,335 @@
+// Vehicle visuals: procedural stylized models per shape (or a cleaned GLB), plus damage visuals.
+import * as THREE from 'three';
+import { box, cyl, sphere, mat, ladderRack } from '../world/props.js';
+import { vehicleDims } from './carPhysics.js';
+import { createCharacter } from '../world/characters.js';
+
+const glass = () => new THREE.MeshStandardMaterial({ color: 0x1c2733, metalness: 0.6, roughness: 0.08, flatShading: false });
+const chrome = () => new THREE.MeshStandardMaterial({ color: 0xd8d8d8, metalness: 0.95, roughness: 0.2 });
+
+function paint(color) {
+  return new THREE.MeshPhysicalMaterial({ color, metalness: 0.35, roughness: 0.38, clearcoat: 0.8, clearcoatRoughness: 0.25 });
+}
+
+// Box with segments; top face narrowed and slanted front/back to make cabins and hoods.
+function shapedBox(w, h, d, { top = 1, front = 0, rear = 0, round = 0, segs = [6, 3, 10] } = {}, material) {
+  const g = new THREE.BoxGeometry(w, h, d, ...segs);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const ty = (y + h / 2) / h; // 0 bottom → 1 top
+    x *= 1 - (1 - top) * ty;
+    if (z > 0) z -= front * ty * (z / (d / 2));
+    else z += rear * ty * (-z / (d / 2));
+    if (round > 0) {
+      // pull corners toward an ellipsoid for a softer, toy-like silhouette
+      const ex = x / (w / 2), ey = (y) / (h / 2), ez = z / (d / 2);
+      const len = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1;
+      const k = Math.max(Math.abs(ex), Math.abs(ey), Math.abs(ez)) / len;
+      x = x * (1 - round) + x * k * round; y = y * (1 - round) + y * k * round; z = z * (1 - round) + z * k * round;
+    }
+    p.setXYZ(i, x, y, z);
+  }
+  g.computeVertexNormals();
+  g.userData.rest = Float32Array.from(p.array);
+  const m = new THREE.Mesh(g, material);
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+
+function wheel(radius, width, rim = 0xbfc3c7) {
+  const g = new THREE.Group();
+  const tire = cyl(radius, radius, width, 0x1b1b1b, 16);
+  tire.rotation.z = Math.PI / 2;
+  g.add(tire);
+  const hub = cyl(radius * 0.62, radius * 0.62, width + 0.02, rim, 12, { metalness: 0.8, roughness: 0.3 });
+  hub.rotation.z = Math.PI / 2;
+  g.add(hub);
+  // spoke marks so rotation reads on screen
+  for (let i = 0; i < 4; i++) {
+    const s = box(width + 0.03, radius * 0.95, 0.04, 0x6a6a6a);
+    s.rotation.x = (i / 4) * Math.PI;
+    g.add(s);
+  }
+  g.userData.tire = tire;
+  g.userData.hubcap = hub;
+  return g;
+}
+
+export class CarModel {
+  constructor(def, { driver = true, rand = Math.random } = {}) {
+    this.def = def;
+    this.d = vehicleDims(def);
+    this.root = new THREE.Group();
+    this.body = new THREE.Group(); // tilts for moto lean, shakes on hits
+    this.root.add(this.body);
+    this.deformables = [];
+    this.lights = { front: [], rear: [] };
+    this.bumpers = {};
+    this.wheels = [];
+    this.paint = paint(def.color);
+    if (def.kind === 'moto') this.buildMoto(rand);
+    else this.buildCar(driver, rand);
+    this.buildWheels();
+    this.dentBudget = 0;
+  }
+
+  buildCar(driver, rand) {
+    const { def, d } = this;
+    const W = d.wid, L = d.len, hb = -d.hgt / 2 + 0.05; // body bottom (chassis space)
+    const lowH = def.shape === 'van' ? 0.6 : 0.52;
+    const p = this.paint;
+    const add = (m, x, y, z, deform = true) => { m.position.set(x, y, z); this.body.add(m); if (deform) this.deformables.push(m); return m; };
+    let cabin, cabinZ = 0, cabinLen, cabinH;
+    switch (def.shape) {
+      case 'uno':
+        add(shapedBox(W, lowH, L, { front: 0.25, rear: 0.02, segs: [6, 3, 12] }, p), 0, hb + lowH / 2, 0);
+        cabinLen = L * 0.58; cabinH = 0.58; cabinZ = -L * 0.12;
+        cabin = add(shapedBox(W * 0.94, cabinH, cabinLen, { top: 0.92, front: 0.42, rear: 0.04 }, glass()), 0, hb + lowH + cabinH / 2, cabinZ, false);
+        add(shapedBox(W * 0.86, 0.06, cabinLen * 0.72, {}, p), 0, hb + lowH + cabinH + 0.02, cabinZ - 0.15);
+        {
+          const rack = ladderRack(L * 0.85);
+          rack.position.set(0, hb + lowH + cabinH + 0.17, cabinZ + 0.1);
+          rack.rotation.z = 0.05;
+          this.body.add(rack);
+          for (const x of [-0.55, 0.55]) for (const z of [-0.6, 0.6]) add(box(0.05, 0.12, 0.05, 0x333333), x, hb + lowH + cabinH + 0.08, cabinZ + z, false);
+          const bar = box(W * 0.9, 0.04, 0.05, 0x333333);
+          for (const z of [-0.6, 0.6]) add(bar.clone(), 0, hb + lowH + cabinH + 0.13, cabinZ + z, false);
+        }
+        break;
+      case 'beetle': {
+        add(shapedBox(W * 0.9, 0.5, L * 0.98, { front: 0.5, rear: 0.5, round: 0.65, segs: [8, 5, 12] }, p), 0, hb + 0.35, 0);
+        cabinLen = L * 0.52; cabinH = 0.6; cabinZ = -0.1;
+        cabin = add(shapedBox(W * 0.84, cabinH, cabinLen, { top: 0.75, front: 0.45, rear: 0.55, round: 0.55, segs: [6, 4, 8] }, glass()), 0, hb + 0.55 + cabinH / 2, cabinZ, false);
+        add(shapedBox(W * 0.66, 0.12, cabinLen * 0.55, { round: 0.6, segs: [4, 2, 6] }, p), 0, hb + 0.55 + cabinH - 0.02, cabinZ - 0.05);
+        for (const s of [-1, 1]) for (const z of [L * 0.32, -L * 0.3]) {
+          const f = add(shapedBox(0.36, 0.42, 1.0, { round: 0.7, segs: [3, 3, 6] }, p), s * (W / 2 - 0.12), hb + 0.38, z);
+          f.scale.set(1, 1, 1);
+        }
+        break;
+      }
+      case 'van': {
+        const p2 = paint(def.color2 ?? 0x2b9b8e);
+        add(shapedBox(W, 0.62, L, { segs: [6, 3, 12] }, p2), 0, hb + 0.31, 0);
+        const upH = 1.0;
+        add(shapedBox(W, upH, L, { top: 0.93, front: 0.12, rear: 0.05, round: 0.15, segs: [6, 4, 12] }, p), 0, hb + 0.62 + upH / 2, 0);
+        cabin = add(box(W * 1.005, 0.5, L * 0.78, 0x1c2733), 0, hb + 0.62 + upH * 0.6, -0.1, false);
+        cabin.material = glass();
+        add(box(W * 0.98, 0.45, 0.02, 0x1c2733), 0, hb + 0.62 + upH * 0.6, L / 2 - 0.05, false).material = glass();
+        // the famous V on the nose
+        for (const s of [-1, 1]) { const v = add(box(0.12, 0.7, 0.03, def.color2 ?? 0x2b9b8e), s * 0.22, hb + 0.75, L / 2 + 0.01, false); v.rotation.z = s * 0.45; }
+        cabinLen = L * 0.5; cabinH = upH; cabinZ = L * 0.2;
+        break;
+      }
+      case 'pickup': {
+        add(shapedBox(W, 0.62, L, { front: 0.15, segs: [6, 3, 14] }, p), 0, hb + 0.31 + 0.1, 0);
+        cabinLen = L * 0.36; cabinH = 0.66; cabinZ = L * 0.06;
+        cabin = add(shapedBox(W * 0.95, cabinH, cabinLen, { top: 0.9, front: 0.35, rear: 0.05 }, glass()), 0, hb + 0.72 + cabinH / 2, cabinZ, false);
+        add(shapedBox(W * 0.88, 0.06, cabinLen * 0.7, {}, p), 0, hb + 0.72 + cabinH + 0.02, cabinZ - 0.05);
+        // bed walls
+        for (const s of [-1, 1]) add(box(0.08, 0.38, L * 0.4, def.color), s * (W / 2 - 0.04), hb + 0.9, -L * 0.29);
+        add(box(W, 0.38, 0.08, def.color), 0, hb + 0.9, -L / 2 + 0.04);
+        add(box(W * 0.9, 0.08, 0.08, 0x222222), 0, hb + 1.2, -L * 0.1, false); // roll bar
+        break;
+      }
+      case 'sedan':
+      case 'hatch':
+      default: {
+        const lowered = def.lowered;
+        add(shapedBox(W, lowH, L, { front: 0.32, rear: def.shape === 'sedan' ? 0.15 : 0.08, segs: [6, 3, 12] }, p), 0, hb + lowH / 2, 0);
+        cabinLen = L * (def.shape === 'sedan' ? 0.5 : 0.56); cabinH = 0.56; cabinZ = def.shape === 'sedan' ? -0.05 : -L * 0.1;
+        cabin = add(shapedBox(W * 0.92, cabinH, cabinLen, { top: 0.84, front: 0.5, rear: def.shape === 'sedan' ? 0.4 : 0.22 }, glass()), 0, hb + lowH + cabinH / 2, cabinZ, false);
+        add(shapedBox(W * 0.74, 0.06, cabinLen * 0.5, {}, p), 0, hb + lowH + cabinH + 0.02, cabinZ - 0.05);
+        if (lowered) {
+          // aro 17, insulfilm and a spoiler: the full kit
+          cabin.material.color.set(0x050505);
+          add(box(W * 0.9, 0.05, 0.3, 0x111111), 0, hb + lowH + 0.25, -L / 2 + 0.1, false);
+          for (const s of [-1, 1]) add(box(0.05, 0.22, 0.05, 0x111111), s * 0.5, hb + lowH + 0.12, -L / 2 + 0.15, false);
+        }
+      }
+    }
+    this.cabinTop = hb + (def.shape === 'van' ? 1.62 : 0.52 + (cabinH || 0.56));
+    // lights
+    const fl = def.shape === 'van' ? hb + 0.75 : hb + 0.38;
+    for (const s of [-1, 1]) {
+      const h = add(box(0.3, 0.13, 0.04, 0xfff6d5, { emissive: 0xfff2c0, emissiveIntensity: 0.6 }), s * (W / 2 - 0.25), fl, L / 2 + 0.01, false);
+      h.material = new THREE.MeshStandardMaterial({ color: 0xfff6d5, emissive: 0xfff2c0, emissiveIntensity: 0.6 });
+      this.lights.front.push(h);
+      const t = add(box(0.25, 0.12, 0.04, 0xcc1010), s * (W / 2 - 0.2), hb + 0.42, -L / 2 - 0.01, false);
+      t.material = new THREE.MeshStandardMaterial({ color: 0xaa1010, emissive: 0xff1010, emissiveIntensity: 0.3 });
+      this.lights.rear.push(t);
+    }
+    // bumpers hinge on one side so they can hang off
+    for (const [key, z] of [['front', L / 2 + 0.04], ['rear', -L / 2 - 0.04]]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(-W / 2 + 0.05, hb + 0.14, z);
+      const b = box(W, 0.16, 0.1, def.shape === 'beetle' ? 0xd8d8d8 : 0x2a2a2a);
+      if (def.shape === 'beetle') b.material = chrome();
+      b.position.x = W / 2 - 0.05;
+      pivot.add(b);
+      this.body.add(pivot);
+      this.bumpers[key] = pivot;
+    }
+    // plate (no logos, just the plate)
+    const plate = add(box(0.42, 0.13, 0.02, 0xf4f4f4), 0, hb + 0.3, -L / 2 - 0.03, false);
+    plate.castShadow = false;
+    // mirrors
+    for (const s of [-1, 1]) add(box(0.12, 0.08, 0.06, 0x222222), s * (W / 2 + 0.05), hb + (def.shape === 'van' ? 1.0 : 0.72), (cabinZ || 0) + (cabinLen || 2) * 0.3, false);
+    if (driver) {
+      const c = createCharacter('driver', rand);
+      c.play('idle');
+      c.root.scale.setScalar(0.82);
+      c.root.position.set(def.shape === 'van' ? 0.4 : 0.35, hb + 0.05 - 0.92 * 0.82 + 0.6, (cabinZ || 0) + (def.shape === 'van' ? 1.0 : 0.05));
+      // sitting pose
+      c.update(0); c.play('sit'); c.update(0.01);
+      c.root.position.y = hb + 0.62;
+      this.body.add(c.root);
+      this.driver = c;
+    }
+    this.cockpit = new THREE.Vector3(def.shape === 'van' ? 0.4 : 0.35, hb + (def.shape === 'van' ? 1.35 : 1.0), (cabinZ || 0) + (def.shape === 'van' ? 1.0 : 0.05));
+    this.hood = new THREE.Vector3(0, hb + 0.95, L * 0.22);
+  }
+
+  buildMoto(rand) {
+    const { def, d } = this;
+    const p = this.paint;
+    const hb = -d.hgt / 2;
+    const add = (m, x, y, z, deform = false) => { m.position.set(x, y, z); this.body.add(m); if (deform) this.deformables.push(m); return m; };
+    if (def.shape === 'scooter') {
+      add(shapedBox(0.36, 0.5, 1.2, { front: 0.2, round: 0.5, segs: [3, 3, 6] }, p), 0, hb + 0.55, -0.1, true);
+      add(box(0.3, 0.9, 0.18, def.color), 0, hb + 0.75, 0.52).rotation.x = -0.25;
+      add(box(0.32, 0.1, 0.55, 0x222222), 0, hb + 0.86, -0.25);
+      add(box(0.5, 0.05, 0.25, 0x8a6d3b), 0, hb + 0.95, -0.75); // rack (for the bread)
+    } else {
+      add(shapedBox(0.36, 0.28, 0.6, { top: 0.7, round: 0.4, segs: [3, 3, 5] }, p), 0, hb + 0.92, 0.18, true);
+      add(box(0.3, 0.1, 0.7, 0x1a1a1a), 0, hb + 0.92, -0.38);
+      add(box(0.2, 0.35, 0.5, 0x555555, { metalness: 0.6 }), 0, hb + 0.55, 0.05);
+      add(cyl(0.05, 0.05, 0.8, 0xaaaaaa, 6, { metalness: 0.8, roughness: 0.3 }), 0.15, hb + 0.45, -0.45).rotation.x = Math.PI / 2;
+      if (def.sport) add(shapedBox(0.4, 0.45, 0.35, { top: 0.6, front: 0.15, round: 0.3, segs: [3, 3, 3] }, p), 0, hb + 1.05, 0.55, true);
+      // courier box for the CG
+      if (def.id === 'cg160') add(box(0.45, 0.42, 0.42, 0xd62828), 0, hb + 1.18, -0.72);
+    }
+    const fork = add(box(0.06, 0.7, 0.06, 0x777777), 0, hb + 0.72, 0.62);
+    fork.rotation.x = -0.35;
+    add(box(0.65, 0.04, 0.04, 0x222222), 0, hb + 1.08, 0.5);
+    for (const [key, z] of [['front', d.len / 2 - 0.2]]) {
+      const h = add(sphere(0.09, 0xfff6d5, 8), 0, hb + 0.98, z);
+      h.material = new THREE.MeshStandardMaterial({ color: 0xfff6d5, emissive: 0xfff2c0, emissiveIntensity: 0.8 });
+      this.lights[key].push(h);
+    }
+    const t = add(box(0.16, 0.08, 0.04, 0xaa1010), 0, hb + 0.8, -d.len / 2 + 0.05);
+    t.material = new THREE.MeshStandardMaterial({ color: 0xaa1010, emissive: 0xff1010, emissiveIntensity: 0.3 });
+    this.lights.rear.push(t);
+    const c = createCharacter('rider', rand, {});
+    c.play('sit');
+    c.update(0.01);
+    c.arms.forEach(a => { a.sh.rotation.x = -1.1; a.el.rotation.x = -0.3; });
+    c.root.position.set(0, hb + 0.42, -0.15);
+    c.root.scale.setScalar(0.9);
+    // helmet
+    const helmet = sphere(0.19, def.id === 'cg160' ? 0xd62828 : 0x111111, 10, { roughness: 0.2, metalness: 0.3 });
+    helmet.position.y = 0.12; c.head.add(helmet);
+    this.body.add(c.root);
+    this.driver = c;
+    this.cockpit = new THREE.Vector3(0, hb + 1.55, -0.05);
+    this.hood = new THREE.Vector3(0, hb + 1.25, 0.55);
+    this.cabinTop = hb + 1.7;
+  }
+
+  buildWheels() {
+    const { d } = this;
+    // filled by Vehicle each frame from the physics wheel state
+    for (let i = 0; i < 4; i++) {
+      const isMoto = this.def.kind === 'moto';
+      const w = wheel(d.radius, d.wheelW, this.def.lowered ? 0x222222 : 0xbfc3c7);
+      if (isMoto && (i === 1 || i === 3)) w.visible = false;
+      if (isMoto) w.userData.moto = true;
+      this.root.add(w);
+      this.wheels.push(w);
+    }
+  }
+
+  // Replace procedural body with a GLB (wheels stay procedural unless the GLB names its own).
+  useGLB(scene) {
+    const hide = /badge|logo|emblem|brand|marca|plate_logo/i;
+    scene.traverse(o => {
+      if (hide.test(o.name)) o.visible = false;
+      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    });
+    const bb = new THREE.Box3().setFromObject(scene);
+    const size = bb.getSize(new THREE.Vector3());
+    const s = this.d.len / Math.max(size.z, size.x);
+    if (size.x > size.z) scene.rotation.y = Math.PI / 2;
+    scene.scale.setScalar(s);
+    const bb2 = new THREE.Box3().setFromObject(scene);
+    const c = bb2.getCenter(new THREE.Vector3());
+    scene.position.sub(c);
+    scene.position.y += (bb2.max.y - bb2.min.y) / 2 - this.d.hgt / 2;
+    for (const m of this.deformables) m.visible = false;
+    this.body.add(scene);
+    const found = [];
+    scene.traverse(o => { if (/wheel|tire|tyre|roda|pneu/i.test(o.name) && o.children.length === 0) found.push(o); });
+    if (found.length >= 4) this.wheels.forEach(w => (w.visible = false));
+  }
+
+  // --- damage visuals ---
+  dent(localPoint, strength) {
+    const r = 0.45 + strength * 0.4;
+    const tmp = new THREE.Vector3();
+    for (const m of this.deformables) {
+      const p = m.geometry.attributes.position;
+      const lp = localPoint.clone().sub(m.position);
+      let changed = false;
+      for (let i = 0; i < p.count; i++) {
+        tmp.fromBufferAttribute(p, i);
+        const dist = tmp.distanceTo(lp);
+        if (dist < r) {
+          const k = (1 - dist / r) ** 2 * strength * 0.12;
+          // push toward the mesh center, with some noise so dents look crumpled
+          const dir = tmp.clone().multiplyScalar(-1).normalize();
+          tmp.addScaledVector(dir, k * (0.7 + Math.random() * 0.6));
+          p.setXYZ(i, tmp.x, tmp.y, tmp.z);
+          changed = true;
+        }
+      }
+      if (changed) { p.needsUpdate = true; m.geometry.computeVertexNormals(); }
+    }
+  }
+
+  breakLight(front, idx) {
+    const l = (front ? this.lights.front : this.lights.rear)[idx];
+    if (!l || l.userData.broken) return false;
+    l.userData.broken = true;
+    l.material.emissiveIntensity = 0;
+    l.material.color.set(0x333333);
+    l.scale.set(0.8, 0.6, 1);
+    return true;
+  }
+
+  hangBumper(key) {
+    const b = this.bumpers[key];
+    if (!b || b.userData.hanging) return false;
+    b.userData.hanging = true;
+    b.userData.swing = 0;
+    return true;
+  }
+
+  setHeadlights(on) {
+    for (const l of this.lights.front) if (!l.userData.broken) l.material.emissiveIntensity = on ? 2.5 : 0.6;
+  }
+
+  setBrakeLights(on) {
+    for (const l of this.lights.rear) if (!l.userData.broken) l.material.emissiveIntensity = on ? 2.5 : 0.3;
+  }
+
+  update(dt, t) {
+    for (const b of Object.values(this.bumpers)) {
+      if (b.userData.hanging) {
+        b.userData.swing += dt;
+        b.rotation.z = -0.45 - Math.sin(t * 9) * 0.06;
+        b.rotation.y = 0.15;
+      }
+    }
+    if (this.driver && this.def.kind !== 'moto') this.driver.head.rotation.y = Math.sin(t * 0.7) * 0.2;
+  }
+}

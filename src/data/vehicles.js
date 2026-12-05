@@ -1,0 +1,66 @@
+// Stats are 0–10, except the Uno, which breaks the scale on purpose.
+// shape drives the procedural model; a GLB in assets/models/<id>.glb replaces it.
+export const VEHICLES = [
+  {
+    id: 'uno', name: 'Fiat Uno com escada', short: 'Uno', kind: 'car', shape: 'uno',
+    color: 0xe8e4da, durability: 99, suspension: 7, handling: 6, speed: 6, clearance: 7,
+    repairBase: 1800, mass: 900, legendary: true,
+    tag: { pt: 'Uno com escada é imortal.', en: 'An Uno with a ladder is immortal.' },
+  },
+  { id: 'gol', name: 'VW Gol', short: 'Gol', kind: 'car', shape: 'hatch', color: 0xc0262d,
+    durability: 5, suspension: 5, handling: 6, speed: 7, clearance: 5, repairBase: 9000, mass: 950,
+    tag: { pt: 'O carro mais vendido do país (de segunda mão).', en: "The country's best seller (second hand)." } },
+  { id: 'golrebaixado', name: 'Gol rebaixado', short: 'Gol rebaixado', kind: 'car', shape: 'hatch', lowered: true,
+    color: 0x111111, durability: 4, suspension: 2, handling: 7, speed: 7, clearance: 1, repairBase: 12000, mass: 950,
+    tag: { pt: 'Raspa até em faixa de pedestre.', en: 'Scrapes even on zebra crossings.' } },
+  { id: 'fusca', name: 'Fusca', short: 'Fusca', kind: 'car', shape: 'beetle', color: 0x3d7fc4,
+    durability: 6, suspension: 6, handling: 4, speed: 3, clearance: 7, repairBase: 6000, mass: 820,
+    tag: { pt: 'Motor a ar. Barulho de liquidificador.', en: 'Air-cooled. Sounds like a blender.' } },
+  { id: 'celta', name: 'Chevrolet Celta', short: 'Celta', kind: 'car', shape: 'hatch', color: 0x9aa3ad,
+    durability: 4, suspension: 4, handling: 6, speed: 6, clearance: 5, repairBase: 8000, mass: 900,
+    tag: { pt: 'Lataria de papel alumínio premium.', en: 'Premium tin-foil body.' } },
+  { id: 'palio', name: 'Fiat Palio', short: 'Palio', kind: 'car', shape: 'hatch', color: 0x2e8b57,
+    durability: 5, suspension: 5, handling: 5, speed: 6, clearance: 5, repairBase: 8500, mass: 950,
+    tag: { pt: 'Primo do Uno, mas sem a escada.', en: 'Cousin of the Uno, minus the ladder.' } },
+  { id: 'kombi', name: 'VW Kombi', short: 'Kombi', kind: 'car', shape: 'van', color: 0xf2f2f2, color2: 0x2b9b8e,
+    durability: 6, suspension: 4, handling: 2, speed: 3, clearance: 6, repairBase: 15000, mass: 1200,
+    tag: { pt: 'Faz curva por fé.', en: 'Turns by faith alone.' } },
+  { id: 'hb20', name: 'Hyundai HB20', short: 'HB20', kind: 'car', shape: 'hatch', color: 0x1f4fa0,
+    durability: 5, suspension: 5, handling: 7, speed: 7, clearance: 4, repairBase: 16000, mass: 1050,
+    tag: { pt: 'Carro de aplicativo oficial.', en: 'Official ride-hailing car.' } },
+  { id: 'onix', name: 'Chevrolet Onix', short: 'Onix', kind: 'car', shape: 'sedan', color: 0x7a1020,
+    durability: 5, suspension: 5, handling: 7, speed: 8, clearance: 4, repairBase: 18000, mass: 1100,
+    tag: { pt: 'Também de aplicativo, mas com porta-malas.', en: 'Also ride-hailing, with a trunk.' } },
+  { id: 'hilux', name: 'Toyota Hilux', short: 'Hilux', kind: 'car', shape: 'pickup', color: 0x5b5f63,
+    durability: 8, suspension: 9, handling: 4, speed: 7, clearance: 10, repairBase: 35000, mass: 1900,
+    unlock: 3, tag: { pt: 'Desbloqueia com 3 rotas terminadas.', en: 'Unlocks after 3 routes.' } },
+  { id: 'ka', name: 'Ford Ka', short: 'Ka', kind: 'car', shape: 'hatch', small: true, color: 0xf0b323,
+    durability: 4, suspension: 4, handling: 7, speed: 6, clearance: 4, repairBase: 9500, mass: 880,
+    tag: { pt: 'Saiu de linha, mas não da estrada.', en: 'Discontinued, but still on the road.' } },
+  { id: 'cg160', name: 'Honda CG 160', short: 'CG 160', kind: 'moto', shape: 'moto', color: 0xc8102e,
+    durability: 2, suspension: 6, handling: 9, speed: 6, clearance: 7, repairBase: 3000, mass: 260,
+    tag: { pt: 'Ferramenta oficial do motoboy.', en: 'Official courier tool.' } },
+  { id: 'biz', name: 'Honda Biz', short: 'Biz', kind: 'moto', shape: 'scooter', color: 0xff7aa8,
+    durability: 1, suspension: 4, handling: 9, speed: 3, clearance: 6, repairBase: 2000, mass: 200,
+    tag: { pt: 'Leva pão, criança e botijão.', en: 'Carries bread, kids and a gas tank.' } },
+  { id: 'fazer', name: 'Yamaha Fazer', short: 'Fazer', kind: 'moto', shape: 'moto', sport: true, color: 0x1d3f8f,
+    durability: 2, suspension: 6, handling: 10, speed: 9, clearance: 6, repairBase: 5000, mass: 280,
+    tag: { pt: 'Rápida até o primeiro buraco.', en: 'Fast until the first pothole.' } },
+];
+
+export const AI_DRIVERS = [
+  { name: 'Vô Ademir', vehicle: 'fusca', caution: 0.95, aggression: 0.2, skill: 0.75,
+    line: { pt: 'Devagar se vai ao longe.', en: 'Slow and steady.' } },
+  { name: 'Wesley Motoboy', vehicle: 'cg160', caution: 0.15, aggression: 1.0, skill: 0.7,
+    line: { pt: 'Tô atrasado, chefe!', en: "I'm late, boss!" } },
+  { name: 'Rafinha do Rebaixado', vehicle: 'golrebaixado', caution: 0.35, aggression: 0.6, skill: 0.5,
+    line: { pt: 'Ó o grave!', en: 'Feel the bass!' } },
+  { name: 'Dona Cida da Kombi', vehicle: 'kombi', caution: 0.6, aggression: 0.4, skill: 0.4,
+    line: { pt: 'Tem lugar pra mais um!', en: 'Room for one more!' } },
+  { name: 'Seu Jorge da Hilux', vehicle: 'hilux', caution: 0.3, aggression: 0.7, skill: 0.65,
+    line: { pt: 'Buraco? Que buraco?', en: 'Pothole? What pothole?' } },
+];
+
+export function getVehicle(id) {
+  return VEHICLES.find(v => v.id === id) || VEHICLES[0];
+}

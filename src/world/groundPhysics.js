@@ -1,0 +1,79 @@
+// Grid sampling shared by the road/terrain meshes and the physics trimeshes.
+import { EDGE, WORLD_HALF } from './terrain.js';
+import { groups, GROUP_GROUND } from '../vehicle/carPhysics.js';
+
+export function roadColumns(step = 0.35) {
+  const us = [];
+  const n = Math.round((EDGE * 2) / step);
+  for (let i = 0; i <= n; i++) us.push(-EDGE + (i * EDGE * 2) / n);
+  return us;
+}
+
+export function terrainColumns() {
+  const us = [];
+  const steps = [EDGE - 0.2, 7.8, 9, 10.5, 12.5, 15, 18, 22, 27, 33, 40, 48, 58, WORLD_HALF];
+  for (let i = steps.length - 1; i >= 0; i--) us.push(-steps[i]);
+  for (const s of steps) us.push(s);
+  return us;
+}
+
+// Returns flat positions (x,y,z), uvs and indices for a strip of the route.
+export function sampleGrid(terrain, z0, z1, dz, us, { sink = 0, skipInner = false } = {}) {
+  const rows = Math.max(1, Math.round((z1 - z0) / dz));
+  const cols = us.length;
+  const pos = new Float32Array((rows + 1) * cols * 3);
+  const uv = new Float32Array((rows + 1) * cols * 2);
+  let k = 0, m = 0;
+  for (let r = 0; r <= rows; r++) {
+    const z = z0 + ((z1 - z0) * r) / rows;
+    const c = terrain.cx(z);
+    for (let j = 0; j < cols; j++) {
+      const u = us[j];
+      pos[k++] = c + u;
+      pos[k++] = terrain.heightLocal(u, z) - sink;
+      pos[k++] = z;
+      uv[m++] = (u - us[0]) / (us[cols - 1] - us[0]);
+      uv[m++] = z / 10;
+    }
+  }
+  const idx = [];
+  for (let r = 0; r < rows; r++) {
+    for (let j = 0; j < cols - 1; j++) {
+      if (skipInner && us[j] < 0 && us[j + 1] > 0) continue;
+      const a = r * cols + j, b = a + 1, c2 = a + cols, d = c2 + 1;
+      idx.push(a, c2, b, b, c2, d);
+    }
+  }
+  return { pos, uv, idx: new Uint32Array(idx), rows, cols };
+}
+
+// Physics: road trimesh chunks (fine) + terrain chunks (coarse) + side walls.
+export function buildGroundColliders(world, R, terrain, z0 = terrain.start, z1 = terrain.end, quality = 1) {
+  const colliders = [];
+  const rs = roadColumns(0.4);
+  const ts = terrainColumns();
+  const chunk = 100;
+  const body = world.createRigidBody(R.RigidBodyDesc.fixed());
+  const g = groups(GROUP_GROUND, 0xffff);
+  for (let z = z0; z < z1; z += chunk) {
+    const ze = Math.min(z1, z + chunk);
+    const road = sampleGrid(terrain, z, ze, 0.5, rs);
+    colliders.push(world.createCollider(R.ColliderDesc.trimesh(road.pos, road.idx).setFriction(1).setCollisionGroups(g), body));
+    const ter = sampleGrid(terrain, z, ze, 2.5, ts, { skipInner: true });
+    colliders.push(world.createCollider(R.ColliderDesc.trimesh(ter.pos, ter.idx).setFriction(0.9).setCollisionGroups(g), body));
+  }
+  // Invisible walls keep everyone near the road.
+  for (let z = z0; z < z1; z += 10) {
+    const zm = z + 5, c = terrain.cx(zm), h = terrain.heading(zm);
+    for (const side of [-1, 1]) {
+      const u = side * 26;
+      const y = terrain.heightLocal(u, zm);
+      colliders.push(world.createCollider(
+        R.ColliderDesc.cuboid(0.5, 6, 5.6).setTranslation(c + u, y + 3, zm)
+          .setRotation({ x: 0, y: Math.sin(h / 2), z: 0, w: Math.cos(h / 2) })
+          .setCollisionGroups(groups(GROUP_GROUND, 0xfffe)), body));
+    }
+  }
+  // finish line backstop and start backstop
+  return { body, colliders };
+}
