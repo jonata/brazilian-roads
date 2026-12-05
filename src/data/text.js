@@ -1,7 +1,7 @@
 // All UI strings. pt is the default; en is the toggle.
 export const STRINGS = {
   pt: {
-    title: 'Estradas do Brasil', subtitle: 'Ganha quem chega inteiro.',
+    title: 'Brazilian Roads', subtitle: 'Ganha quem chega inteiro.',
     play: 'Jogar', vehicles: 'Garagem', settings: 'Configurações', credits: 'Créditos', records: 'Recordes',
     back: 'Voltar', next: 'Próximo', choose: 'Escolher', start: 'Largar!', locked: 'Bloqueado',
     chooseVehicle: 'Escolha seu veículo', chooseRoute: 'Escolha a rota',

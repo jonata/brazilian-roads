@@ -44,7 +44,6 @@ export class Menus {
       <div class="main-menu">
         <div class="logo">
           <div class="logo-top">${s.title.toUpperCase()}</div>
-          <div class="logo-sub">${this.lang === 'pt' ? 'Brazilian Roads' : 'Estradas do Brasil'}</div>
           <div class="tagline">${s.subtitle}</div>
         </div>
         <nav>

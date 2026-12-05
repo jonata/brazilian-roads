@@ -1,4 +1,4 @@
-# Estradas do Brasil (Brazilian Roads)
+# Brazilian Roads
 
 A satirical browser racing game about Brazil's roads. **The winner is not the fastest driver: it is
 whoever reaches the destination with the least damage.** There is a time limit, and an impatient

@@ -1,4 +1,4 @@
-# Estradas do Brasil — Game Design
+# Brazilian Roads — Game Design
 
 > Corrida onde **ganha quem chega com menos estrago**, não quem chega primeiro.
 
