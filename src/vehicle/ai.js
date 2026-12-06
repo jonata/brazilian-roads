@@ -24,7 +24,7 @@ export class AIDriver {
     }
     // target speed
     let target = top * (0.5 + this.aggression * 0.42);
-    const hazards = t.featuresBetween(v.z + 2, v.z + look);
+    const hazards = t.featuresBetween(v.z + 2, v.z + look).filter(f => !f.minor);
     for (const f of hazards) {
       const inPath = f.type === 'bump' || Math.abs(f.u - this.targetU) < f.r + 1.1;
       if (!inPath) continue;
@@ -48,7 +48,7 @@ export class AIDriver {
     }
     // steering: pure pursuit toward a point on the chosen line
     const lz = v.z + Math.max(6, speed * 0.7);
-    const tx = t.cx(lz) + this.targetU;
+    const tx = t.xAt(this.targetU, lz);
     const p = v.phys.position();
     const r = v.phys.body.rotation();
     const yaw = Math.atan2(2 * (r.w * r.y + r.x * r.z), 1 - 2 * (r.y * r.y + r.x * r.x));
@@ -65,7 +65,7 @@ export class AIDriver {
     // unstick
     if (Math.abs(speed) < 0.5 && target > 3) {
       this.stuckT += dt;
-      if (this.stuckT > 4) { this.stuckT = 0; v.phys.reset({ x: t.cx(v.z + 3) + this.targetU, y: t.height(t.cx(v.z + 3) + this.targetU, v.z + 3), z: v.z + 3 }, t.heading(v.z + 3)); }
+      if (this.stuckT > 4) { this.stuckT = 0; { const x = t.xAt(this.targetU, v.z + 3); v.phys.reset({ x, y: t.height(x, v.z + 3), z: v.z + 3 }, t.heading(v.z + 3)); } }
     } else this.stuckT = 0;
     // personality: honk at slow people
     this.honkT -= dt;
@@ -78,7 +78,7 @@ export class AIDriver {
 
   // Score lateral lines across the road and pick the cheapest.
   chooseLine(v, t, look, game) {
-    const hazards = t.featuresBetween(v.z + 1, v.z + look);
+    const hazards = t.featuresBetween(v.z + 1, v.z + look).filter(f => !f.minor || f.r > 0.45);
     const preferred = this.aggression > 0.8 ? v.u : -LANE_OFFSET;
     let best = this.targetU, bestCost = Infinity;
     for (let u = -ROAD_HALF + 0.9; u <= ROAD_HALF - 0.9; u += 0.5) {

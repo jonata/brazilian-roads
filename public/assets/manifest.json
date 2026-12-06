@@ -1,5 +1,25 @@
 {
   "vehicles": {
+    "biz": {
+      "file": "assets/vehicles/biz.glb"
+    },
+    "celta": {
+      "file": "assets/vehicles/celta.glb",
+      "yaw": 180,
+      "tint": "#b9bec4",
+      "paint": [
+        0.24,
+        1,
+        0
+      ],
+      "wheels": false
+    },
+    "cg160": {
+      "file": "assets/vehicles/cg160.glb"
+    },
+    "fazer": {
+      "file": "assets/vehicles/fazer.glb"
+    },
     "ka": {
       "file": "assets/vehicles/ka.glb",
       "yaw": 180
@@ -12,6 +32,9 @@
       "file": "assets/vehicles/gol.glb",
       "yaw": 180
     },
+    "hb20": {
+      "file": "assets/vehicles/hb20.glb"
+    },
     "hilux": {
       "file": "assets/vehicles/hilux.glb",
       "yaw": 180
@@ -19,14 +42,180 @@
     "kombi": {
       "file": "assets/vehicles/kombi.glb"
     },
+    "onix": {
+      "file": "assets/vehicles/onix.glb",
+      "yaw": 180
+    },
+    "palio": {
+      "file": "assets/vehicles/palio.glb",
+      "yaw": 180,
+      "tint": "#7a1420",
+      "paint": [
+        0.24,
+        1,
+        0
+      ],
+      "wheels": false
+    },
+    "golrebaixado": {
+      "file": "assets/vehicles/golrebaixado.glb",
+      "yaw": 180,
+      "tint": "#1b1b1f",
+      "paint": [
+        0.75,
+        0.75,
+        0.75
+      ]
+    },
     "uno": {
       "file": "assets/vehicles/uno.glb"
     }
   },
-  "props": {},
-  "characters": [],
-  "animations": [],
+  "props": {
+    "banana": {
+      "file": "assets/props/banana.glb"
+    },
+    "boxtruck": {
+      "file": "assets/props/boxtruck.glb"
+    },
+    "bus": {
+      "file": "assets/props/bus.glb"
+    },
+    "casa": {
+      "file": "assets/props/casa.glb"
+    },
+    "hair_beard": {
+      "file": "assets/props/hair_beard.glb"
+    },
+    "hair_buns": {
+      "file": "assets/props/hair_buns.glb"
+    },
+    "hair_buzzed": {
+      "file": "assets/props/hair_buzzed.glb"
+    },
+    "hair_buzzedfemale": {
+      "file": "assets/props/hair_buzzedfemale.glb"
+    },
+    "hair_eyebrows_regular": {
+      "file": "assets/props/hair_eyebrows_regular.glb"
+    },
+    "hair_long": {
+      "file": "assets/props/hair_long.glb"
+    },
+    "hair_simpleparted": {
+      "file": "assets/props/hair_simpleparted.glb"
+    },
+    "jungletree": {
+      "file": "assets/props/jungletree.glb"
+    },
+    "oldhouse": {
+      "file": "assets/props/oldhouse.glb"
+    },
+    "palm": {
+      "file": "assets/props/palm.glb"
+    },
+    "ph_barrel_03": {
+      "file": "assets/props/ph_barrel_03.glb"
+    },
+    "ph_concrete_road_barrier": {
+      "file": "assets/props/ph_concrete_road_barrier.glb"
+    },
+    "ph_old_tyre": {
+      "file": "assets/props/ph_old_tyre.glb"
+    },
+    "ph_propane_tank": {
+      "file": "assets/props/ph_propane_tank.glb"
+    },
+    "ph_street_lamp_01": {
+      "file": "assets/props/ph_street_lamp_01.glb"
+    },
+    "ph_utility_box_01": {
+      "file": "assets/props/ph_utility_box_01.glb"
+    },
+    "ph_wooden_crate_01": {
+      "file": "assets/props/ph_wooden_crate_01.glb"
+    },
+    "rustypickup": {
+      "file": "assets/props/rustypickup.glb"
+    },
+    "zebu": {
+      "file": "assets/props/zebu.glb"
+    }
+  },
+  "characters": [
+    {
+      "file": "assets/characters/person_female.glb"
+    },
+    {
+      "file": "assets/characters/person_male.glb"
+    }
+  ],
+  "animations": [
+    {
+      "name": "ual_library",
+      "file": "assets/animations/ual_library.glb"
+    }
+  ],
+  "animals": {
+    "dog": {
+      "file": "assets/animals/dog.glb"
+    },
+    "donkey": {
+      "file": "assets/animals/donkey.glb"
+    },
+    "horse": {
+      "file": "assets/animals/horse.glb"
+    }
+  },
   "credits": [
+    {
+      "asset": "Banana Plant (prop)",
+      "author": "evolveduk",
+      "url": "https://sketchfab.com/3d-models/85695b82c7ba4b3497a663616cc3bf25",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Old Scooter (biz)",
+      "author": "Nadia Ribitis",
+      "url": "https://sketchfab.com/3d-models/5e9b5072b2224ba982366490ad5f31d9",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "LCT 3000 '95 - Low poly model (prop)",
+      "author": "Daniel Zhabotinsky",
+      "url": "https://sketchfab.com/3d-models/663a0953c038434a918cb85725c88ffa",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Generic Town Bus (prop)",
+      "author": "own.guest",
+      "url": "https://sketchfab.com/3d-models/14fe03d792914d51b6c6250b393c44fd",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Casa Comum Brasileira - Bairro - Grátis - (prop)",
+      "author": "M4theus",
+      "url": "https://sketchfab.com/3d-models/948325fbf7af48fa9891bd48f6d00922",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Fiat Palio 1997 (used for the Celta) (celta)",
+      "author": "Fall0X",
+      "url": "https://sketchfab.com/3d-models/8a3e71d4b4234110b59b09ef663e9448",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Honda CB 750 F Super Sport 1970💛 (cg160)",
+      "author": "ᗩᒪE᙭. Kᗩ.🚗",
+      "url": "https://sketchfab.com/3d-models/f121301624174b179ca4d50158797b03",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Honda CB 750 F Super Sport 1970💛 (used for the Fazer) (fazer)",
+      "author": "ᗩᒪE᙭. Kᗩ.🚗",
+      "url": "https://sketchfab.com/3d-models/f121301624174b179ca4d50158797b03",
+      "license": "CC BY 4.0"
+    },
     {
       "asset": "Ford KA (ka)",
       "author": "devPilot",
@@ -46,9 +235,63 @@
       "license": "CC BY 4.0"
     },
     {
+      "asset": "Universal Base Characters Hair_Beard (prop)",
+      "author": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Universal Base Characters Hair_Buns (prop)",
+      "author": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Universal Base Characters Hair_Buzzed (prop)",
+      "author": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Universal Base Characters Hair_BuzzedFemale (prop)",
+      "author": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Universal Base Characters Eyebrows_Regular (prop)",
+      "author": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Universal Base Characters Hair_Long (prop)",
+      "author": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Universal Base Characters Hair_SimpleParted (prop)",
+      "author": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Hyundai HB20 (hb20)",
+      "author": "Nieve5677",
+      "url": "https://sketchfab.com/3d-models/30ae986eac7b4e7d8d4980d41c189735",
+      "license": "CC BY 4.0"
+    },
+    {
       "asset": "Toyota Hilux (hilux)",
       "author": "David_Holiday",
       "url": "https://sketchfab.com/3d-models/417915f419f945c8a424b2a7943eb25a",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Jungle Tree (prop)",
+      "author": "kobaltsecond6c7d6150917a4267",
+      "url": "https://sketchfab.com/3d-models/46f83ec5f6c04abf9d509c1070f67d1e",
       "license": "CC BY 4.0"
     },
     {
@@ -58,10 +301,130 @@
       "license": "CC BY 4.0"
     },
     {
+      "asset": "Old House (prop)",
+      "author": "iagoArt3D",
+      "url": "https://sketchfab.com/3d-models/f6548caa15d04a3d987540ac2de486a1",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "chevrolet onix (onix)",
+      "author": "uzb_rx7",
+      "url": "https://sketchfab.com/3d-models/bfd798c2695847b28ab681d42abc7056",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Fiat Palio 1997 (palio)",
+      "author": "Fall0X",
+      "url": "https://sketchfab.com/3d-models/8a3e71d4b4234110b59b09ef663e9448",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Coconut Palm (prop)",
+      "author": "evolveduk",
+      "url": "https://sketchfab.com/3d-models/26e787f2ff2e4c0fb004c3b0210805a3",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "barrel_03 (prop)",
+      "author": "Poly Haven",
+      "url": "https://polyhaven.com/a/barrel_03",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "concrete_road_barrier (prop)",
+      "author": "Poly Haven",
+      "url": "https://polyhaven.com/a/concrete_road_barrier",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "old_tyre (prop)",
+      "author": "Poly Haven",
+      "url": "https://polyhaven.com/a/old_tyre",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "propane_tank (prop)",
+      "author": "Poly Haven",
+      "url": "https://polyhaven.com/a/propane_tank",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "street_lamp_01 (prop)",
+      "author": "Poly Haven",
+      "url": "https://polyhaven.com/a/street_lamp_01",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "utility_box_01 (prop)",
+      "author": "Poly Haven",
+      "url": "https://polyhaven.com/a/utility_box_01",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "wooden_crate_01 (prop)",
+      "author": "Poly Haven",
+      "url": "https://polyhaven.com/a/wooden_crate_01",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "2000 Volkswagen Gol (used for the Gol rebaixado) (golrebaixado)",
+      "author": "Car Simulator 2-Preview (playmode280513)",
+      "url": "https://sketchfab.com/3d-models/3cea48f13077441d9102f3ed39d0fd03",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Rusty Abandoned Truck with Interior - Game Ready (prop)",
+      "author": "Rashad Ibrahimli",
+      "url": "https://sketchfab.com/3d-models/68f715c39c07464db59e099bb8dc2d4e",
+      "license": "CC BY 4.0"
+    },
+    {
       "asset": "Fiat Uno 1994 (uno)",
       "author": "ARDmation",
       "url": "https://sketchfab.com/3d-models/e81d01b9513947ac9e223fff1e669eff",
       "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Boi Zebu/ bull Zebu (prop)",
+      "author": "plinioranhel",
+      "url": "https://sketchfab.com/3d-models/edcd0d2bd8ba4294b49cb9092c21a30e",
+      "license": "CC BY 4.0"
+    },
+    {
+      "asset": "Universal Base Characters (person_female)",
+      "author": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Universal Base Characters (person_male)",
+      "author": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Universal Animation Library",
+      "author": "Quaternius",
+      "url": "https://quaternius.itch.io/universal-animation-library",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Shiba Inu, used for the caramelo dog (Ultimate Animated Animals)",
+      "author": "Quaternius",
+      "url": "https://poly.pizza/m/y4wdQpg767",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Donkey (Ultimate Animated Animals)",
+      "author": "Quaternius",
+      "url": "https://poly.pizza/m/qmX6nhnvp7",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Horse (Ultimate Animated Animals)",
+      "author": "Quaternius",
+      "url": "https://poly.pizza/m/qvTrSG9pZF",
+      "license": "CC0 1.0"
     }
   ]
 }

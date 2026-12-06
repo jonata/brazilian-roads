@@ -10,6 +10,7 @@ import { Showroom } from './ui/showroom.js';
 import { setupImmersive, enterImmersive } from './ui/immersive.js';
 import { Race } from './game/race.js';
 import { STRINGS } from './data/text.js';
+import { ROUTES } from './data/routes.js';
 import { initCharacters } from './assets.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -149,7 +150,7 @@ class App {
     this.race.state = 'results';
     const prog = this.progress();
     let isRecord = false;
-    if (!res.towed) {
+    if (res.finished && !res.towed) {
       if (!prog.finished.includes(res.route.id)) prog.finished.push(res.route.id);
       const best = prog.records[res.route.id];
       if (!best || res.damage < best.damage || (res.damage === best.damage && res.time < best.time)) {
@@ -199,7 +200,10 @@ class App {
     if (this.mode === 'race' && this.race) {
       if (this.race.state === 'replay') this.race.updateReplay(dt);
       else if (this.race.state !== 'results' || true) this.race.update(dt);
-      this.race.render(dt);
+      // behind the results and pause screens the scene barely changes: redraw twice a second
+      const overlay = this.race.state === 'results' || this.race.state === 'paused';
+      this.idleT = overlay ? (this.idleT || 0) + dt : 0;
+      if (!overlay || this.idleT > 0.5) { this.idleT = 0; this.race.render(dt); }
     } else if (this.mode === 'menu') {
       this.showroom.render(dt);
     }
@@ -222,6 +226,7 @@ async function boot() {
     return;
   }
   window.__app = app;
+  app.routes = ROUTES; // for tests and screenshot tools (production builds have no /src to import)
   await initCharacters(app.renderer);
   if (bar) bar.style.width = '100%';
   document.getElementById('boot')?.remove();

@@ -149,6 +149,28 @@ function contactShadow(w, l) {
   return m;
 }
 
+// Lamp glow for imported models: a radial gradient card drawn additively; brightness above 1
+// spills into bloom.
+// material names of lamp glass in the downloaded models
+const LAMP_MAT = /headlight|head_light|brakelight|rear_light|taillight|farol|lanterna|refletor|vermelh|^lights?$/i;
+const GLOW_GEO = new THREE.PlaneGeometry(0.5, 0.3);
+let glowTex = null;
+function glowTexture() {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  const ctx = c.getContext('2d'), g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.3, 'rgba(140,140,140,0.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); // black rim: no quad corners
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+  glowTex = new THREE.CanvasTexture(c);
+  return glowTex;
+}
+function glow(lamp, k) {
+  if (lamp.userData.broken || !lamp.material.isMeshBasicMaterial) { lamp.visible = false; return; }
+  lamp.visible = k > 0;
+  lamp.material.opacity = Math.min(1, k);
+  lamp.scale.setScalar((lamp.userData.size ||= lamp.scale.x) * (0.8 + Math.min(k, 2.5) * 0.25));
+}
+
 export class CarModel {
   constructor(def, { driver = true, rand = Math.random } = {}) {
     this.def = def;
@@ -318,14 +340,28 @@ export class CarModel {
     t.material = new THREE.MeshStandardMaterial({ color: 0xaa1010, emissive: 0xff1010, emissiveIntensity: 0.3 });
     this.lights.rear.push(t);
     const c = createCharacter('rider', rand, {});
-    c.play('sit');
-    c.update(0.01);
-    c.arms.forEach(a => { a.sh.rotation.x = -1.1; a.el.rotation.x = -0.3; });
+    if (c.arms) {
+      c.play('sit');
+      c.update(0.01);
+      c.arms.forEach(a => { a.sh.rotation.x = -1.1; a.el.rotation.x = -0.3; });
+    } else { c.play('drive'); c.update(0.01); }
     c.root.position.set(0, hb + 0.42, -0.15);
     c.root.scale.setScalar(0.9);
+    const pelvis = c.body?.getObjectByName('pelvis');
+    if (pelvis) {
+      // skinned rider: put the pelvis of the driving pose on the seat
+      c.root.updateMatrixWorld(true);
+      const py = c.root.worldToLocal(pelvis.getWorldPosition(new THREE.Vector3())).y * 0.9;
+      c.root.position.y = hb + 0.72 - py;
+    }
     // helmet
-    const helmet = sphere(0.19, def.id === 'cg160' ? 0xd62828 : 0x111111, 10, { roughness: 0.2, metalness: 0.3 });
-    helmet.position.y = 0.12; c.head.add(helmet);
+    const helmet = sphere(0.19, def.id === 'cg160' ? 0xd62828 : 0x111111, 20, { roughness: 0.25, metalness: 0.2 });
+    const visor = sphere(0.172, 0x0b0d10, 20, { roughness: 0.05, metalness: 0.6 });
+    visor.scale.set(0.95, 0.42, 0.6); visor.position.set(0, -0.01, 0.1);
+    helmet.add(visor);
+    helmet.position.y = c.body ? 0.03 : 0.12; // skinned: the holder already sits on the head bone
+    if (c.body) helmet.scale.setScalar(0.82);
+    c.head.add(helmet);
     this.body.add(c.root);
     this.driver = c;
     this.cockpit = new THREE.Vector3(0, hb + 1.55, -0.05);
@@ -359,6 +395,48 @@ export class CarModel {
         if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = Math.min(m.opacity, 0.35); m.depthWrite = false; }
       }
     });
+    // own materials per car (two cars of one model wear differently), remembered for setWear
+    this.wearMats = [];
+    scene.traverse(o => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone();
+      // glass: tinted, glossy, reflecting the sky (the models' glass is often flat black)
+      const m = o.material;
+      if (m.transparent || m.opacity < 1 || /glass|vidro|window|windshield|janela/i.test(m.name)) {
+        m.transparent = true; m.opacity = Math.min(m.opacity, 0.62); m.depthWrite = false;
+        m.roughness = 0.04; m.metalness = 0.25; m.envMapIntensity = 1.6;
+        if (m.color) m.color.multiplyScalar(0.55).lerp(new THREE.Color(0x1a242a), 0.4);
+        return;
+      }
+      // exports often flag paint, rubber and plastic fully metallic with no map to say where: they
+      // then mirror the sky in white blotches. Only smooth parts (chrome, mirrors) stay metal.
+      if (m.metalness > 0.9 && !m.metalnessMap && m.roughness > 0.15) m.metalness = 0.25;
+      if (o.material.color) this.wearMats.push({ m: o.material, color: o.material.color.clone(), rough: o.material.roughness ?? 0.5 });
+    });
+    // "tint" repaints the body. Material names in downloads are unreliable (and merged by the
+    // pipeline), so the manifest gives the body's original base colour ("paint", linear RGB) and the
+    // closest material is the shell; its base texture goes, the tint is the new paint.
+    const { tint, paint } = scene.userData;
+    if (tint && paint) {
+      // every panel in that colour: doors and hatches often carry their own copy of the paint
+      const dist = mat => { const c = mat.color; return c ? (c.r - paint[0]) ** 2 + (c.g - paint[1]) ** 2 + (c.b - paint[2]) ** 2 : Infinity; };
+      let bestD = Infinity;
+      scene.traverse(o => { if (o.isMesh) bestD = Math.min(bestD, dist(o.material)); });
+      const painted = new Map();
+      scene.traverse(o => {
+        if (!o.isMesh || dist(o.material) > bestD + 0.01) return;
+        const best = o.material;
+        if (!painted.has(best)) {
+          const m = best.clone();
+          m.color.set(tint); m.map = null;
+          m.metalness = Math.max(m.metalness, 0.35); m.roughness = Math.min(m.roughness, 0.35);
+          painted.set(best, m);
+          const w = this.wearMats.find(x => x.m === best);
+          if (w) { w.m = m; w.color = m.color.clone(); w.rough = m.roughness; }
+        }
+        o.material = painted.get(best);
+      });
+    }
     const bb = new THREE.Box3().setFromObject(scene);
     const size = bb.getSize(new THREE.Vector3());
     const s = this.d.len / Math.max(size.z, size.x);
@@ -371,19 +449,116 @@ export class CarModel {
     const h = bb2.max.y - bb2.min.y;
     scene.position.sub(c);
     scene.position.y += ground + h / 2;
-    // hide the whole procedural body, driver included (models differ in seat height); the Uno's
+    // a model without wheels rides on ours: its sills sit below the axles, so the arches come
+    // down over the tyres
+    if (scene.userData.wheels === false) scene.position.y -= this.d.radius * 0.15;
+    // hide the whole procedural body, car drivers included (models differ in seat height); the Uno's
     // ladder and the lamps stay, the lamps only at night, as a glow over the model's own housings
     this.glb = true;
     const lamps = new Set([...this.lights.front, ...this.lights.rear]);
-    for (const o of this.body.children) if (!o.userData.keepWithGLB && !lamps.has(o)) o.visible = false;
-    for (const l of lamps) { l.scale.set(0.8, 0.8, 0.2); l.visible = false; }
-    // rest the ladder rack on the model's roof
-    const roof = ground + h;
-    for (const o of this.body.children) if (o.userData.keepWithGLB) o.position.y = roof + 0.12;
+    const rider = this.def.kind === 'moto' ? this.driver?.root : null; // a motorcycle keeps its rider
+    for (const o of this.body.children) if (!o.userData.keepWithGLB && !lamps.has(o) && o !== rider) o.visible = false;
+    for (const l of lamps) l.visible = false;
     this.body.add(scene);
+    const rack = this.body.children.find(o => o.userData.keepWithGLB);
+    if (rack) this.mountRack(rack, scene);
+    this.fitLamps(scene, ground, h);
     // imported cars bring their own wheels, named or not (the pipeline merges unnamed parts per
     // material), so the procedural ones would show as a second, offset set
-    this.wheels.forEach(w => (w.visible = false));
+    if (scene.userData.wheels !== false) this.wheels.forEach(w => (w.visible = false));
+  }
+
+  // Sit the Uno's ladder on an imported model: rays straight down find the roof under each of the
+  // two roof bars (the bounding box top is not the roof: mirrors, antennas, odd export nodes),
+  // and short feet join the bars to it.
+  mountRack(rack, scene) {
+    this.root.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
+    const toBody = this.body.matrixWorld.clone().invert();
+    const roofAt = (x, z) => {
+      ray.set(this.body.localToWorld(new THREE.Vector3(x, 5, z)), down);
+      const hit = ray.intersectObject(scene, true).find(h => h.object.visible);
+      return hit ? hit.point.applyMatrix4(toBody).y : null;
+    };
+    const bars = [-0.6, 0.6].map(dz => {
+      const z = rack.position.z + dz;
+      const ys = [-0.45, 0, 0.45].map(x => roofAt(x, z)).filter(y => y !== null);
+      return { z, y: ys.length ? Math.max(...ys) : null };
+    }).filter(b => b.y !== null);
+    if (!bars.length) return;
+    const top = Math.max(...bars.map(b => b.y)) + 0.1;
+    const dark = { roughness: 0.5, metalness: 0.3 };
+    for (const b of bars) {
+      const bar = box(this.d.wid * 0.82, 0.04, 0.05, 0x222222, dark);
+      bar.position.set(0, top - 0.03, b.z);
+      bar.userData.keepWithGLB = true;
+      this.body.add(bar);
+      for (const x of [-0.42, 0.42]) {
+        const h = Math.max(0.03, top - 0.03 - b.y);
+        const foot = box(0.05, h, 0.06, 0x222222, dark);
+        foot.position.set(x, b.y + h / 2, b.z);
+        foot.userData.keepWithGLB = true;
+        this.body.add(foot);
+      }
+    }
+    rack.rotation.z = 0;
+    rack.position.y = top + 0.02;
+  }
+
+  // Night lamp glows on an imported model: rays from in front of / behind the car, at the height
+  // and spread where a car's lamps sit, find the body surface, and each glow becomes a thin pad
+  // flush on it (the beams and wet-road streaks follow, they read the lamp positions).
+  fitLamps(scene, ground, h) {
+    this.root.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster(), toBody = this.body.matrixWorld.clone().invert();
+    const { wid: W, len: L } = this.d;
+    // lamp glass the model names (headlight_glass, Refletor, Lights...): its vertices in body space
+    const glass = [];
+    scene.traverse(o => {
+      if (!o.isMesh || !LAMP_MAT.test(o.material.name)) return;
+      const pos = o.geometry.attributes.position, m = o.matrixWorld.clone().premultiply(toBody), v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) glass.push(v.fromBufferAttribute(pos, i).applyMatrix4(m).clone());
+    });
+    // centre of the lamp glass on one corner: the vertices of that quadrant nearest the bumper
+    const fromGlass = (sx, front, centred) => {
+      const q = glass.filter(v => (front ? v.z > 0 : v.z < 0) && (centred || Math.sign(v.x) === sx));
+      if (q.length < 6) return null;
+      const end = front ? Math.max(...q.map(v => v.z)) : Math.min(...q.map(v => v.z));
+      const face = q.filter(v => Math.abs(v.z - end) < L * 0.08);
+      return face.reduce((a, v) => a.add(v), new THREE.Vector3()).divideScalar(face.length).setZ(end);
+    };
+    const fit = (lamp, front) => {
+      const sx = Math.sign(lamp.position.x) || 1, dirZ = front ? -1 : 1;
+      let p = fromGlass(sx, front, lamp.position.x === 0);
+      if (!p) {
+        const origin = this.body.localToWorld(new THREE.Vector3(sx * W * 0.34, ground + h * (front ? 0.42 : 0.52), front ? L : -L));
+        ray.set(origin, new THREE.Vector3(0, 0, dirZ).transformDirection(this.body.matrixWorld));
+        const hit = ray.intersectObject(scene, true).find(o => o.object.visible);
+        if (!hit) { lamp.userData.broken = true; lamp.visible = false; return; }
+        p = hit.point.applyMatrix4(toBody);
+      }
+      // a soft additive glow card a few cm off the surface, not a box: slightly off the lamp it
+      // still reads as glare instead of a red sticker
+      lamp.geometry = GLOW_GEO;
+      lamp.material = new THREE.MeshBasicMaterial({ map: glowTexture(), color: front ? 0xfff1c8 : 0xff2a14, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      lamp.position.set(p.x, p.y, p.z - dirZ * 0.03);
+      lamp.rotation.set(0, front ? 0 : Math.PI, 0);
+      lamp.scale.setScalar((front ? 1 : 0.85) * (this.def.kind === 'moto' ? 0.5 : 1)); // a bike's lamp is small
+      lamp.castShadow = false;
+    };
+    for (const l of this.lights.front) fit(l, true);
+    for (const l of this.lights.rear) fit(l, false);
+  }
+
+  // Imported models show wear as damage rises: paint dulls, dirt and dust settle, gloss goes.
+  setWear(k) {
+    if (!this.wearMats?.length) return;
+    k = Math.min(1, Math.max(0, k));
+    const dirt = new THREE.Color(0.32, 0.27, 0.21);
+    for (const w of this.wearMats) {
+      w.m.color.copy(w.color).multiplyScalar(1 - 0.3 * k).lerp(dirt, 0.28 * k);
+      w.m.roughness = w.rough + (0.92 - w.rough) * k * 0.8;
+    }
   }
 
   // --- damage visuals ---
@@ -414,6 +589,7 @@ export class CarModel {
     const l = (front ? this.lights.front : this.lights.rear)[idx];
     if (!l || l.userData.broken) return false;
     l.userData.broken = true;
+    if (this.glb) { l.visible = false; return true; } // an imported lamp just goes dark
     l.material.emissiveIntensity = 0;
     l.material.color.set(0x333333);
     l.scale.set(0.8, 0.6, 1);
@@ -435,7 +611,7 @@ export class CarModel {
     this.night = on;
     for (const l of this.lights.front) {
       if (!l.userData.broken) l.material.emissiveIntensity = on ? 9 : 0.6;
-      if (this.glb) l.visible = on && !l.userData.broken;
+      if (this.glb) glow(l, on ? 1.6 : 0);
     }
     const b = !!this.brake;
     this.brake = undefined;
@@ -447,7 +623,7 @@ export class CarModel {
     this.brake = on;
     for (const l of this.lights.rear) {
       if (!l.userData.broken) l.material.emissiveIntensity = on ? (this.night ? 16 : 5) : this.night ? 4 : 0.3;
-      if (this.glb) l.visible = this.night && !l.userData.broken;
+      if (this.glb) glow(l, on ? (this.night ? 2.4 : 1.2) : this.night ? 0.9 : 0);
     }
   }
 

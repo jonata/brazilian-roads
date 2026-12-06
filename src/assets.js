@@ -27,7 +27,7 @@ export async function loadManifest() {
     const r = await fetch(BASE + 'assets/manifest.json', { cache: 'no-cache' });
     manifest = r.ok ? await r.json() : {};
   } catch { manifest = {}; }
-  for (const k of ['vehicles', 'props']) manifest[k] ||= {};
+  for (const k of ['vehicles', 'props', 'animals']) manifest[k] ||= {};
   for (const k of ['characters', 'animations']) manifest[k] ||= [];
   for (const k of ['characters', 'animations']) manifest[k].forEach(e => (e.file = BASE + e.file));
   return manifest;
@@ -50,14 +50,40 @@ export async function loadVehicleGLB(id, renderer, lod = false) {
   if (!scene) return null;
   const c = scene.clone(true);
   c.userData.yaw = entry.yaw || 0;
+  c.userData.tint = entry.tint || null;
+  c.userData.paint = entry.paint || null;
+  c.userData.wheels = entry.wheels !== false;
   return c;
 }
 
-export function missingAssets(vehicles) {
-  const m = manifest || { vehicles: {}, characters: [], animations: [] };
-  return {
-    vehicles: vehicles.filter(v => !m.vehicles[v.id]).map(v => v.name),
-    characters: m.characters.length === 0,
-    animations: m.animations.length === 0,
-  };
+// Scenery props by manifest name (e.g. 'palm', 'ph_old_tyre'), loaded once per race: a map of
+// name -> scene (shared, not cloned: scatterGLB instances its meshes). Missing ones are skipped.
+export async function loadProps(names, renderer, lod = false) {
+  const m = await loadManifest();
+  const out = {};
+  await Promise.all(names.map(async n => {
+    const entry = m.props[n];
+    if (!entry) return;
+    const file = lod ? entry.file.replace(/\.glb$/, '.lod1.glb') : entry.file;
+    if (!cache.has(file)) cache.set(file, getLoader(renderer).loadAsync(BASE + file).then(g => g.scene).catch(() => null));
+    const scene = await cache.get(file);
+    if (scene) out[n] = scene;
+  }));
+  return out;
+}
+
+
+// Rigged animals by manifest name ('horse', 'donkey', 'dog'): name -> { scene, animations }, shared;
+// callers clone with SkeletonUtils so each one keeps its own skeleton.
+export async function loadAnimals(names, renderer) {
+  const m = await loadManifest();
+  const out = {};
+  await Promise.all(names.map(async n => {
+    const entry = m.animals[n];
+    if (!entry) return;
+    if (!cache.has(entry.file)) cache.set(entry.file, getLoader(renderer).loadAsync(BASE + entry.file).catch(() => null));
+    const g = await cache.get(entry.file);
+    if (g) out[n] = { scene: g.scene, animations: g.animations };
+  }));
+  return out;
 }

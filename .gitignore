@@ -12,3 +12,5 @@ assets/**/*.gltf
 tests/e2e/shots/
 # raw texture downloads (Poly Haven 1k JPG); the WebP copies in public/assets/textures are shipped
 assets/textures/*.jpg
+# raw Poly Haven glTF downloads (buffers and 1k JPG maps); the pipeline ships optimized GLBs
+assets/src_ph/

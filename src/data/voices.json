@@ -1,0 +1,19 @@
+[
+  { "id": "seller_water", "lang": "pt", "voice": "pm_santa", "speed": 1.08, "text": "Olha a água! Água geladinha! Três é cinco!" },
+  { "id": "seller_water", "lang": "en", "voice": "am_michael", "speed": 1.05, "text": "Cold water! Ice cold! Three for five!" },
+  { "id": "seller_biscoito", "lang": "pt", "voice": "pm_alex", "speed": 1.08, "text": "Ó o Biscoito Globo! Doce e salgado!" },
+  { "id": "seller_biscoito", "lang": "en", "voice": "am_adam", "speed": 1.05, "text": "Globo biscuits! Sweet and salty!" },
+  { "id": "seller_charger", "lang": "pt", "voice": "pf_dora", "speed": 1.08, "text": "Carregador! Serve em todo celular!" },
+  { "id": "seller_charger", "lang": "en", "voice": "af_heart", "speed": 1.05, "text": "Phone charger! Fits any phone!" },
+  { "id": "dodge_0", "lang": "pt", "voice": "pm_alex", "speed": 1.15, "text": "Êpa!" },
+  { "id": "dodge_1", "lang": "pt", "voice": "pf_dora", "speed": 1.1, "text": "Olha a criança!" },
+  { "id": "dodge_2", "lang": "pt", "voice": "pm_santa", "speed": 1.1, "text": "Ó o pé!" },
+  { "id": "dodge_3", "lang": "pt", "voice": "pf_dora", "speed": 1.05, "text": "Valha-me Deus!" },
+  { "id": "dodge_4", "lang": "pt", "voice": "pm_alex", "speed": 1.1, "text": "Sai, capeta!" },
+  { "id": "dodge_0", "lang": "en", "voice": "am_michael", "speed": 1.1, "text": "Whoa!" },
+  { "id": "dodge_1", "lang": "en", "voice": "af_heart", "speed": 1.05, "text": "Careful, mister!" },
+  { "id": "dodge_2", "lang": "en", "voice": "am_adam", "speed": 1.1, "text": "Olé!" },
+  { "id": "dodge_3", "lang": "en", "voice": "af_bella", "speed": 1.05, "text": "Holy moly!" },
+  { "id": "police_ok", "lang": "pt", "voice": "pm_alex", "speed": 0.98, "text": "Documento em dia. Pode seguir!" },
+  { "id": "police_ok", "lang": "en", "voice": "am_onyx", "speed": 0.98, "text": "Documents OK. Move along!" }
+]

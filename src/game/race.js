@@ -17,11 +17,17 @@ import { skyEnvironment } from '../gfx/sky.js';
 import { surfaceUniforms } from '../gfx/surfaces.js';
 import { NightLights } from '../world/lights.js';
 import { Grass } from '../world/grass.js';
+import { updateLods } from '../gfx/bake.js';
 import { getVehicle, AI_DRIVERS } from '../data/vehicles.js';
-import { loadVehicleGLB } from '../assets.js';
+import { loadVehicleGLB, loadProps, loadAnimals } from '../assets.js';
 import * as P from '../world/props.js';
 
+// imported scenery the track and obstacles use when the manifest has it
+const SCENERY_PROPS = ['casa', 'oldhouse', 'palm', 'jungletree', 'banana', 'zebu', 'rustypickup', 'boxtruck', 'bus',
+  'ph_old_tyre', 'ph_barrel_03', 'ph_propane_tank', 'ph_wooden_crate_01', 'ph_utility_box_01', 'ph_concrete_road_barrier'];
+
 const STEP = 1 / 60;
+const LOD_DIST = { medium: 65, high: 90, ultra: 130 };
 
 export class Race {
   constructor(app, { vehicleId, route }) {
@@ -42,6 +48,7 @@ export class Race {
 
   async load(progress) {
     progress(0.05);
+    this.audio.preloadVoices(this.lang);
     const scene = (this.scene = new THREE.Scene());
     const world = (this.world = new R.World({ x: 0, y: -9.81, z: 0 }));
     world.timestep = STEP;
@@ -57,7 +64,14 @@ export class Race {
     this.groundHandles = new Set(ground.colliders.map(c => c.handle));
     progress(0.4);
     await frame();
-    this.track = buildTrack(scene, terrain, this.route, this.quality, this.lang);
+    const low = this.quality.name === 'low';
+    const props = await loadProps(SCENERY_PROPS, this.app.renderer, low);
+    const propsFar = low ? null : await loadProps(SCENERY_PROPS, this.app.renderer, true);
+    this.props = props;
+    this.animals = await loadAnimals(['horse', 'donkey', 'dog'], this.app.renderer);
+    if (this.route.fixed?.some(f => f.type === 'blitz')) this.policeGLB = await loadVehicleGLB('palio', this.app.renderer, this.quality.name !== 'high' && this.quality.name !== 'ultra');
+    this.track = buildTrack(scene, terrain, this.route, this.quality, this.lang, props, propsFar);
+    this.lods = this.track.group.userData.lods || [];
     progress(0.6);
     await frame();
     this.env = new Environment(scene, this.app.renderer, this.route, this.quality);
@@ -69,7 +83,7 @@ export class Race {
     this.obstacles.spawnAll(spawns);
     progress(0.7);
 
-    // grid: player starts at the back (the trucker is right behind you)
+    // grid: player starts at the back (the impatient driver is right behind you)
     const def = getVehicle(this.vehicleId);
     const ais = shuffle(AI_DRIVERS.filter(a => a.vehicle !== def.id), rnd).slice(0, this.quality.aiCount);
     const slots = [];
@@ -77,8 +91,9 @@ export class Race {
     slots.reverse();
     this.vehicles = [];
     const mk = async (d, opts, slot) => {
-      const x = terrain.cx(slot.z) + slot.u;
-      const glb = await loadVehicleGLB(d.id, this.app.renderer, this.quality.name === 'low');
+      const x = terrain.xAt(slot.u, slot.z);
+      // the simplified copy on Low, and for the AI cars on Medium (the player's car stays detailed)
+      const glb = await loadVehicleGLB(d.id, this.app.renderer, this.quality.name === 'low' || (this.quality.name === 'medium' && !opts.isPlayer));
       const v = new Vehicle(this, d, { ...opts, glb, pos: { x, y: terrain.height(x, slot.z), z: slot.z }, heading: terrain.heading(slot.z) });
       this.vehicles.push(v);
       return v;
@@ -96,14 +111,16 @@ export class Race {
     this.vehicleByCollider = new Map(this.vehicles.map(v => [v.phys.collider.handle, v]));
     progress(0.85);
 
-    // the impatient trucker
+    // the impatient driver behind (a truck)
     this.truck = bitrem();
     this.truck.visible = false;
     scene.add(this.truck);
     this.truckZ = -30;
 
-    this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, this.quality.far + 400);
+    // the far plane sits just past the fog: nothing beyond it can be seen, so nothing is drawn
+    this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, this.quality.far + 80);
     this.rig = new CameraRig(this.camera);
+    this.rig.ground = (x, z) => this.terrain.height(x, z);
     this.rig.set(this.app.settings.camera || 0);
     this.replay = new Replay(this.vehicles);
     this.app.renderer.__scene = scene;
@@ -127,7 +144,9 @@ export class Race {
     this.particles?.setScale(h);
   }
 
-  say(text, pos, color = '#fff', scale = 1) { this.app.hud.floater(text, pos, color, scale, this.camera); }
+  say(text, pos, color = '#fff', scale = 1) { this.app.hud.floater(text, pos, color, scale); }
+  // a person talking: a speech bubble anchored over their head
+  speak(text, pos) { this.app.hud.floater(text, pos, '#111418', 1, { bubble: true }); }
   shake(a) { this.rig.shake(a); }
 
   penalty(v, cat, pct, msg) {
@@ -204,8 +223,13 @@ export class Race {
     }
     this.replay.record(dt, this.time);
     this.audio.updateEngine(p.speed, p.phys.topSpeed, p.phys.input.throttle);
-    this.rig.update(dt, p);
+    this.audio.setListener(this.camera);
+    // freeCam ({ pos, look, fov } in world space) parks the camera for screenshots and debugging
+    if (this.freeCam) { this.camera.position.copy(this.freeCam.pos); this.camera.lookAt(this.freeCam.look); this.camera.fov = this.freeCam.fov || 55; this.camera.updateProjectionMatrix(); }
+    else this.rig.update(dt, p);
     this.app.hud.update(this, dt);
+    this.lodT = (this.lodT || 0) - dt;
+    if (this.lodT <= 0 && this.lods.length) { this.lodT = 0.25; updateLods(this.lods, this.camera.position, LOD_DIST[this.quality.name] || 80); }
     this.app.governor?.sample(dt);
   }
 
@@ -242,7 +266,7 @@ export class Race {
       }
     }
     if (this.state !== 'racing' || p.finished) return;
-    // the trucker behind: patience drains when you crawl
+    // the driver behind: patience drains when you crawl
     const kmh = p.speed * 3.6;
     const rate = kmh < 25 ? (25 - kmh) / 25 * 0.12 : -0.08;
     const inZone = this.obstacles.stopRequest(p) !== null;
@@ -255,14 +279,14 @@ export class Race {
       this.patience = 0.65;
       this.patienceHits++;
       p.phys.body.applyImpulse(new THREE.Vector3(0, 0.5, 4).applyQuaternion(p.quat()).multiplyScalar(p.def.mass), true);
-      this.penalty(p, 'patience', 4, this.lang === 'en' ? 'The trucker gave you a nudge! +4%' : 'O caminhoneiro deu aquela encostada! +4%');
+      this.penalty(p, 'patience', 4, this.lang === 'en' ? 'The driver behind gave you a nudge! +4%' : 'O motorista deu aquela encostada! +4%');
       this.shake(1);
     }
     // truck visual tracks the player when patience is low
     const want = p.z - 9 - this.patience * 30;
     this.truckZ += (want - this.truckZ) * Math.min(1, dt * 1.5);
     this.truck.visible = this.patience < 0.85;
-    const tx = this.terrain.cx(this.truckZ) + p.u;
+    const tx = this.terrain.xAt(p.u, this.truckZ);
     this.truck.position.set(tx, this.terrain.height(tx, this.truckZ), this.truckZ);
     this.truck.rotation.y = this.terrain.heading(this.truckZ);
     // time limit: after it, the tow-truck fee ticks
@@ -295,9 +319,10 @@ export class Race {
     const rows = this.vehicles.map(v => {
       let damage = v.damage, time = v.finishTime, estimated = false;
       if (!v.finished) {
-        // project what's left of their journey from how it went so far
+        // project what's left of their journey from how it went so far (the player's own damage
+        // stays what the header and the receipt show)
         const frac = Math.max(0.05, v.z / L);
-        damage = Math.min(100, v.damage / frac);
+        if (!v.isPlayer) damage = Math.min(100, v.damage / frac);
         time = this.raceTime / frac;
         estimated = true;
       }
@@ -305,8 +330,12 @@ export class Race {
     });
     rows.sort((a, b) => (a.towed - b.towed) || (a.damage - b.damage) || (a.time - b.time));
     const p = this.player;
-    const invoice = [...p.invoice.values()].map(i => ({ ...i, cost: (i.pct / 100) * p.def.repairBase * 2 })).sort((a, b) => b.cost - a.cost);
-    return { route: this.route, vehicle: p.def, rows, invoice, damage: p.damage, time: p.finishTime, towed: !!p.towed, position: rows.findIndex(r => r.isPlayer) + 1, hasReplay: !!this.replay.clip };
+    const items = [...p.invoice.values()];
+    // damage no category claimed (scrapes, knocks) still gets a line, so the receipt adds up
+    const rest = p.damage - items.reduce((a, i) => a + i.pct, 0);
+    if (rest > 0.05) items.push({ cat: 'body', count: 1, pct: rest });
+    const invoice = items.map(i => ({ ...i, cost: (i.pct / 100) * p.def.repairBase * 2 })).sort((a, b) => b.cost - a.cost);
+    return { route: this.route, vehicle: p.def, rows, invoice, damage: p.damage, time: p.finishTime ?? this.raceTime, finished: !!p.finished, towed: !!p.towed, position: rows.findIndex(r => r.isPlayer) + 1, hasReplay: !!this.replay.clip };
   }
 
   updateDebris(dt) {

@@ -126,7 +126,9 @@ export const surfaceUniforms = { uWet: { value: 0 }, tPuddle: { value: null } };
 // `puddles` lets standing water form (roads); terrain only darkens and gets a sheen.
 // `detail` multiplies a photo albedo in world space (tile `detailScale` metres) onto the
 // asphalt strip of the road texture (u between 1/14 and 13/14), normalised by its mean colour.
-export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08, detail = null, detailScale = 2.4 } = {}) {
+// `surf` (a texture) enables unpaved stretches: the geometry's `surf` attribute (x dirt, y mud,
+// 0..1, z wheel tracks) swaps the asphalt and its markings for photo earth, dry or dark and wet.
+export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08, detail = null, detailScale = 2.4, surf = null } = {}) {
   surfaceUniforms.tPuddle.value ||= puddleMask();
   material.onBeforeCompile = sh => {
     sh.uniforms.uWet = surfaceUniforms.uWet;
@@ -135,16 +137,28 @@ export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08,
       sh.uniforms.tDetail = { value: detail.map };
       sh.uniforms.uDetailAvg = { value: detail.avg };
     }
+    if (surf) sh.uniforms.tSurf = { value: surf };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;${surf ? '\nattribute vec3 surf; varying vec3 vSurf;' : ''}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;${surf ? '\nvSurf = surf;' : ''}`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nuniform float uWet;\nuniform sampler2D tPuddle;\nfloat gPuddle;${detail ? '\nuniform sampler2D tDetail;\nuniform vec3 uDetailAvg;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nuniform float uWet;\nuniform sampler2D tPuddle;\nfloat gPuddle;${detail ? '\nuniform sampler2D tDetail;\nuniform vec3 uDetailAvg;' : ''}${surf ? '\nuniform sampler2D tSurf; varying vec3 vSurf;' : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         ${detail ? `{
           float strip = smoothstep(0.065, 0.08, vMapUv.x) * smoothstep(0.935, 0.92, vMapUv.x);
           vec3 det = texture2D(tDetail, vWPos.xz / ${detailScale.toFixed(2)}).rgb / uDetailAvg;
           diffuseColor.rgb *= mix(vec3(1.0), clamp(det, 0.0, 2.0), strip);
+        }` : ''}
+        ${surf ? `{
+          vec3 earth = texture2D(tSurf, vWPos.xz / 3.2).rgb;
+          float clump = texture2D(tPuddle, vWPos.xz / 7.0).r;
+          float dirtK = smoothstep(0.35, 0.65, vSurf.x + (clump - 0.5) * 0.7); // ragged edges
+          // the driven earth is paler and more ochre than the fields (dust, sun-baked), ruts darker
+          vec3 driven = mix(earth, vec3(dot(earth, vec3(0.33))) * vec3(1.25, 1.05, 0.8), 0.35) * 1.18;
+          diffuseColor.rgb = mix(diffuseColor.rgb, driven * mix(0.85, 1.15, clump) * (1.0 - vSurf.z * 0.32), dirtK);
+          diffuseColor.rgb = mix(diffuseColor.rgb, earth * vec3(0.32, 0.25, 0.19), vSurf.y);
+          roughnessFactor = mix(roughnessFactor, 0.97 - vSurf.z * 0.15, dirtK);
+          roughnessFactor = mix(roughnessFactor, 0.22, vSurf.y);
         }` : ''}
         float macroN = texture2D(tPuddle, vWPos.xz / 90.0).r;
         diffuseColor.rgb *= 1.0 + (macroN - 0.5) * ${macro.toFixed(3)};
@@ -157,6 +171,6 @@ export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08,
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45, gPuddle);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, max(gPuddle, uWet * 0.5)));');
   };
-  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss + !!detail + detailScale;
+  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss + !!detail + detailScale + !!surf;
   return material;
 }

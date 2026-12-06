@@ -2,7 +2,7 @@
 
 A satirical browser racing game about Brazil's roads. **The winner is not the fastest driver: it is
 whoever reaches the destination with the least damage.** There is a time limit, and an impatient
-trucker behind you, so you can't just crawl.
+driver behind you, so you can't just crawl.
 
 - 14 vehicles (cars and motorcycles) with durability, suspension, handling, speed and ground
   clearance. The Fiat Uno with a ladder on the roof is practically indestructible.

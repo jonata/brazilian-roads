@@ -8,19 +8,22 @@ const SLAB = 10;
 // three crossed, tapered, slightly bent blades per instance
 function clumpGeometry() {
   const pos = [], uv = [], idx = [];
-  const blades = 5;
+  // a tuft: many thin, mostly upright blades from a tight base (a few wide fanned blades read as
+  // lettuce)
+  const blades = 9;
   for (let b = 0; b < blades; b++) {
-    const a = (b / blades) * Math.PI + (b % 2) * 0.4;
-    const ox = Math.cos(a * 2.3) * 0.09, oz = Math.sin(a * 1.7) * 0.09;
-    const dx = Math.cos(a), dz = Math.sin(a);
-    const lean = 0.12 + (b % 3) * 0.06, h = 0.75 + (b % 3) * 0.2;
+    const a = (b / blades) * Math.PI * 2 * 1.618;
+    const rr = 0.02 + (b % 4) * 0.012;
+    const ox = Math.cos(a) * rr, oz = Math.sin(a) * rr;
+    const dx = Math.cos(a + 1.3), dz = Math.sin(a + 1.3);
+    const lean = 0.04 + (b % 3) * 0.05, h = 0.6 + ((b * 7) % 5) * 0.12;
     const base = pos.length / 3;
     const segs = 3;
     for (let i = 0; i <= segs; i++) {
-      const t = i / segs, w = 0.045 * (1 - t * 0.9);
+      const t = i / segs, w = 0.026 * (1 - t * 0.85);
       const bend = lean * t * t;
       for (const s of [-1, 1]) {
-        pos.push(ox + dx * w * s + dz * bend, h * t, oz + dz * w * s - dx * bend);
+        pos.push(ox * (1 + t * 2) + dx * w * s + dz * bend, h * t, oz * (1 + t * 2) + dz * w * s - dx * bend);
         uv.push(s * 0.5 + 0.5, t);
       }
     }
@@ -38,11 +41,11 @@ function clumpGeometry() {
 }
 
 const STYLE = {
-  farm: { base: 0x2f5a1c, tip: 0x9cbf4a, height: 0.34, density: 1 },
-  town: { base: 0x34601f, tip: 0x93b84a, height: 0.24, density: 0.7 },
+  farm: { base: 0x2c4a1a, tip: 0xa6ad58, height: 0.36, density: 1.2 },
+  town: { base: 0x30501d, tip: 0x9aa853, height: 0.26, density: 0.85 },
   sertao: { base: 0x6b5a2e, tip: 0xd8c27a, height: 0.3, density: 0.45 },
   jungle: { base: 0x1d4a16, tip: 0x6fa03a, height: 0.55, density: 1.1 },
-  carnival: { base: 0x2f5a1c, tip: 0x8fb04a, height: 0.24, density: 0.6 },
+  carnival: { base: 0x2c4a1a, tip: 0x8f9f4c, height: 0.24, density: 0.6 },
 };
 
 export class Grass {
@@ -106,7 +109,7 @@ export class Grass {
       const side = rnd() < 0.5 ? -1 : 1;
       // denser close to the shoulder, thinning out into the field
       const u = side * (ROAD_HALF + 1.3 + Math.pow(rnd(), 1.6) * this.width);
-      const x = t.cx(z) + u;
+      const x = t.xAt(u, z);
       const patch = Math.sin(x * 0.21 + Math.sin(z * 0.13) * 2) * Math.sin(z * 0.17 + x * 0.05);
       if (patch < -0.55 && rnd() < 0.8) continue;
       p.set(x, t.height(x, z) - 0.03, z);
@@ -115,8 +118,9 @@ export class Grass {
       s.set(0.8 + rnd() * 0.6, h, 0.8 + rnd() * 0.6);
       m.compose(p, q, s);
       mesh.setMatrixAt(n, m);
-      const v = 0.75 + rnd() * 0.45;
-      mesh.setColorAt(n, c.setRGB(v * (0.95 + rnd() * 0.1), v, v * (0.9 + rnd() * 0.1)));
+      // patches of the field have dried to straw, others are still green
+      const v = 0.75 + rnd() * 0.4, dry = Math.min(1, Math.max(0, 0.45 - patch * 0.5 + (rnd() - 0.5) * 0.5));
+      mesh.setColorAt(n, c.setRGB(v * (1 + dry * 0.28), v * (1 + dry * 0.05), v * (1 - dry * 0.35)));
       n++;
     }
     mesh.count = n;

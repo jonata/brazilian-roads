@@ -137,6 +137,7 @@ export class CarPhysics {
       vc.setWheelEngineForce(i, drive.includes(i) ? engine / drive.length: 0);
       vc.setWheelBrake(i, brk + (i >= 2 ? handbrake * this.brakeForce * 1.5 : 0));
     }
+    this.clampVelocity();
     const lv = this.body.linvel();
     this.prevVel = { x: lv.x, y: lv.y, z: lv.z };
     vc.updateVehicle(dt, this.R.QueryFilterFlags.EXCLUDE_SENSORS, this.groundFilter);
@@ -156,6 +157,19 @@ export class CarPhysics {
       this.prevLen[i] = contact ? len : this.restLength;
     }
     return hits;
+  }
+
+  // Safety net against solver blow-ups (deep overlaps get resolved with whatever velocity it
+  // takes): no car may go much faster than its top speed, jump faster than a ramp would launch
+  // it, or spin like a top.
+  clampVelocity() {
+    const lv = this.body.linvel(), av = this.body.angvel();
+    const maxH = this.topSpeed * 1.3, h = Math.hypot(lv.x, lv.z);
+    const k = h > maxH ? maxH / h : 1;
+    const vy = Math.min(lv.y, 7);
+    if (k < 1 || vy !== lv.y) this.body.setLinvel({ x: lv.x * k, y: vy, z: lv.z * k }, true);
+    const a = Math.hypot(av.x, av.y, av.z), maxA = 7;
+    if (a > maxA) this.body.setAngvel({ x: av.x * maxA / a, y: av.y * maxA / a, z: av.z * maxA / a }, true);
   }
 
   // Gentle self-righting so cars recover from wild bounces; strong for motorcycles.

@@ -69,6 +69,8 @@ export class CameraRig {
     if (this.first || this.pos.distanceTo(desired) > 40) { lerp = 1; this.first = false; this.look.copy(target); }
     this.pos.lerp(desired, lerp);
     this.look.lerp(target, Math.min(1, lerp * 1.5));
+    // never below the ground (hills, the orbit cam swinging low, a car parked in a dip)
+    if (this.ground && mode !== 'hood' && mode !== 'cockpit') this.pos.y = Math.max(this.pos.y, this.ground(this.pos.x, this.pos.z) + 0.6);
     cam.position.copy(this.pos);
     if (this.shakeAmt > 0.001) {
       const s = this.shakeAmt * (mode === 'cockpit' || mode === 'hood' ? 0.09 : 0.18);

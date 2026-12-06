@@ -65,7 +65,8 @@ function glowTexture() {
   c.width = c.height = 128;
   const ctx = c.getContext('2d');
   const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, '#fff'); g.addColorStop(0.35, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  // the falloff is in the colour too (black rim), so additive blending can't show the quad's corners
+  g.addColorStop(0, '#fff'); g.addColorStop(0.35, 'rgba(115,115,115,0.45)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -118,10 +119,10 @@ export class NightLights {
     const spacing = LAMP_SPACING[route.theme.roadside] || 0;
     const add = (z, side, color) => {
       const u = side * (ROAD_HALF + 1.0);
-      const x = t.cx(z) + u;
+      const x = t.xAt(u, z);
       const ground = t.height(x, z);
       const hu = side * (ROAD_HALF - 1.6);
-      lamps.push({ z, side, base: new THREE.Vector3(x, ground, z), head: new THREE.Vector3(t.cx(z) + hu, ground + 7.6, z), color });
+      lamps.push({ z, side, base: new THREE.Vector3(x, ground, z), head: new THREE.Vector3(t.xAt(hu, z), ground + 7.6, z), color });
     };
     if (spacing) {
       let i = 0;
@@ -191,7 +192,7 @@ export class NightLights {
     p.set(src.x + (cam.x - src.x) * t, 0, src.z + (cam.z - src.z) * t);
     v.set(cam.x - p.x, 0, cam.z - p.z);
     const dist = v.length();
-    if (dist < 1.5) return i;
+    if (dist < 4) return i; // right under the camera a streak is just a bright slab
     v.divideScalar(dist);
     const len = THREE.MathUtils.clamp((1.2 + dist * 0.12) * (1 + height * 0.3), 2, 28);
     const wid = 0.28 + height * 0.05 + dist * 0.004;
@@ -202,7 +203,7 @@ export class NightLights {
     m.compose(p, q, s);
     this.streaks.setMatrixAt(i, m);
     const fog = Math.exp(-dist * this.env.scene.fog.density * 1.3);
-    this.streaks.setColorAt(i, c.copy(color).multiplyScalar(strength * fog));
+    this.streaks.setColorAt(i, c.copy(color).multiplyScalar(Math.min(strength * fog, 1.1))); // past ~1 the soft profile clips flat
     return i + 1;
   }
 

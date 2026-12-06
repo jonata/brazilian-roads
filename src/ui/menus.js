@@ -3,8 +3,9 @@ import { STRINGS, INVOICE_ITEMS, TIPS } from '../data/text.js';
 import { VEHICLES } from '../data/vehicles.js';
 import { ROUTES } from '../data/routes.js';
 import { CREDITS } from '../data/credits.js';
-import { loadManifest, missingAssets } from '../assets.js';
+import { loadManifest } from '../assets.js';
 import logoArt from './img/logo.webp';
+import mapArt from './img/map.webp';
 
 const brl = v => 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtTime = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`;
@@ -53,15 +54,10 @@ export class Menus {
           <button data-go="settings">${s.settings}</button>
           <button data-go="credits">${s.credits}</button>
         </nav>
-        <div class="footer">${s.finished}: ${finished}/${ROUTES.length} · <span id="assets-note"></span></div>
+        <div class="footer">${s.finished}: ${finished}/${ROUTES.length}</div>
         ${this.langToggle()}
       </div>`, 'menu-main');
     this.bindLang(() => this.main());
-    loadManifest().then(() => {
-      const m = missingAssets(VEHICLES);
-      const el = this.root.querySelector('#assets-note');
-      if (el && (m.vehicles.length || m.characters)) el.textContent = `${s.assetsMissing}`;
-    });
     this.app.showroom.show(VEHICLES[this.vIndex]);
   }
 
@@ -107,14 +103,13 @@ export class Menus {
     const r = ROUTES[this.rIndex];
     const locked = r.unlock && prog.finished.length < r.unlock;
     const best = prog.records[r.id];
-    const path = BRAZIL.map(p => mapXY(...p).join(',')).join(' ');
     this.render(`
       <div class="routes">
         <h2>${s.chooseRoute}</h2>
         <div class="map-wrap">
           <svg viewBox="-10 -10 420 420" class="map">
-            <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f8a4c"/><stop offset="1" stop-color="#0f5a32"/></linearGradient></defs>
-            <polygon points="${path}" fill="url(#bg)" stroke="#ffd23f" stroke-width="3" stroke-linejoin="round"/>
+            <image href="${mapArt}" x="-176.5" y="-28.2" width="759.6" height="438.3" preserveAspectRatio="none"/>
+            ${ROUTES.map(rt => mapXY(rt.lon, rt.lat)).map(([x, y], i, all) => i ? `<line x1="${all[i - 1][0]}" y1="${all[i - 1][1]}" x2="${x}" y2="${y}" class="trip"/>` : '').join('')}
             ${ROUTES.map((rt, i) => {
               const [x0, y0] = mapXY(rt.lon, rt.lat);
               const [x, y] = [x0 + (rt.pin?.[0] || 0), y0 + (rt.pin?.[1] || 0)];
@@ -225,11 +220,10 @@ export class Menus {
     const items = INVOICE_ITEMS[this.lang];
     const total = res.invoice.reduce((a, b) => a + b.cost, 0);
     const pos = res.position;
-    const medal = ['🥇', '🥈', '🥉'][pos - 1] || '🔧';
-    this.render(`
+        this.render(`
       <div class="results">
         <div class="res-head">
-          <div class="medal">${medal}</div>
+          <div class="medal p${Math.min(pos, 4)}">${res.towed ? '✕' : pos + 'º'}</div>
           <div>
             <h2>${res.towed ? s.dnf : s.finish} ${pos}º</h2>
             <div class="res-sub">${res.route.name} · ${res.vehicle.name} · ${fmtTime(res.time)} · ${s.damage} ${res.damage.toFixed(1)}%</div>
@@ -238,16 +232,19 @@ export class Menus {
         </div>
         <div class="res-cols">
           <div class="invoice">
-            <div class="inv-title">🧾 ${s.invoice}</div>
+            <div class="inv-title">${s.invoice}</div>
             <div class="inv-shop">${this.lang === 'en' ? "JOE'S GARAGE & TIRE SHOP — EST. 1987" : 'OFICINA E BORRACHARIA DO ZÉ — DESDE 1987'}</div>
             <table>
-              ${res.invoice.map(i => `<tr><td>${i.count}×</td><td>${items[i.cat] || i.cat}</td><td>${i.pct.toFixed(1)}%</td><td>${brl(i.cost)}</td></tr>`).join('') || `<tr><td colspan="4">${this.lang === 'en' ? 'Nothing! A miracle!' : 'Nada! Milagre!'}</td></tr>`}
+              ${res.invoice.map(i => `<tr><td>${i.count}×</td><td>${items[i.cat] || i.cat}</td><td>${i.pct.toFixed(1)}%</td><td>${brl(i.cost)}</td></tr>`).join('')}
+              ${['pothole', 'cratera', 'bump', 'hard'].filter(c => !res.invoice.some(i => i.cat === c)).slice(0, Math.max(0, 4 - res.invoice.length)).map(c => `<tr class="zero"><td>0×</td><td>${items[c]}</td><td>0.0%</td><td>${brl(0)}</td></tr>`).join('')}
+              <tr class="zero"><td>1×</td><td>${this.lang === 'en' ? 'Coffee for the mechanic' : 'Cafezinho pro mecânico'}</td><td>—</td><td>${brl(0)}</td></tr>
               <tr class="tot"><td></td><td>${s.total}</td><td>${res.damage.toFixed(1)}%</td><td>${brl(total)}</td></tr>
             </table>
+            <div class="stamp">${this.lang === 'en' ? 'PAID' : 'PAGO'}</div>
             <div class="inv-foot">${res.vehicle.legendary ? (this.lang === 'en' ? '* Uno with ladder: 98% discount. It is immortal.' : '* Uno com escada: 98% de desconto. É imortal.') : (this.lang === 'en' ? '* Wheel alignment not included. Never is.' : '* Alinhamento não incluso. Nunca está.')}</div>
           </div>
           <div class="ranking">
-            <div class="inv-title">🏁 ${s.ranking}</div>
+            <div class="inv-title"><i class="flag"></i>${s.ranking}</div>
             <ol>${res.rows.map(r => `<li class="${r.isPlayer ? 'me' : ''}"><span>${r.isPlayer ? s.you : r.name}<small>${r.vehicle}</small></span><b>${r.damage.toFixed(1)}%${r.estimated ? '*' : ''}</b><em>${r.towed ? s.dnf : fmtTime(r.time)}</em></li>`).join('')}</ol>
             <div class="small">${this.lang === 'en' ? '* still on the road: estimated' : '* ainda na estrada: estimado'}</div>
           </div>

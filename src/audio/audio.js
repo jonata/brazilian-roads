@@ -1,5 +1,6 @@
-// All sound is synthesized with Web Audio; the only optional files are the seller voice clips.
+// Sound is synthesized with Web Audio, except the roadside voices (pre-rendered clips).
 // Engine per vehicle, impacts, horns, and a radio with three original generative stations.
+import VOICES from '../data/voices.json';
 
 const ENGINE = {
   moto: { base: 62, harm: 'square', rattle: 0.15, gears: 5 },
@@ -145,61 +146,64 @@ export class Audio {
     for (const fr of [155, 196, 233]) this.tone(fr, 0.9, { type: 'sawtooth', gain: 0.06 * k, attack: 0.03 });
   }
 
-  // Street seller shouting. Recorded clips in public/assets/voice/<lang>_<product>.mp3 win; without
-  // them the best installed system voice is used (neural/"natural" voices first, robotic ones last).
-  seller(product, lang) {
-    product = ['water', 'biscoito', 'charger'].includes(product) ? product : 'water';
-    if (this.ctx && this.playClip(`${lang === 'en' ? 'en' : 'pt'}_${product}`, () => this.speak(product, lang))) return;
-    this.speak(product, lang);
-  }
-
-  speak(product, lang) {
-    if (!('speechSynthesis' in window)) return;
-    const lines = lang === 'en'
-      ? { water: 'Cold water! Three for five!', biscoito: 'Biscuits! Get your biscuits!', charger: 'Phone charger! Any phone!' }
-      : { water: 'Olha a água! Água geladinha! Três é cinco!', biscoito: 'Olha o Biscoito Globo! Doce e salgado!', charger: 'Carregador! Serve em todo celular!' };
-    try {
-      const u = new SpeechSynthesisUtterance(lines[product]);
-      u.lang = lang === 'en' ? 'en-US' : 'pt-BR';
-      const v = this.bestVoice(u.lang);
-      if (v) u.voice = v;
-      u.rate = 1.05; u.pitch = 1; u.volume = Math.min(1, this.vol.sfx * this.vol.master);
-      speechSynthesis.cancel();
-      speechSynthesis.speak(u);
-    } catch { /* speech not available */ }
-  }
-
-  bestVoice(lang) {
-    const voices = speechSynthesis.getVoices();
-    const base = lang.slice(0, 2);
-    const score = v => (v.lang.replace('_', '-') === lang ? 4 : v.lang.startsWith(base) ? 2 : -99)
-      + (/natural|neural|online|enhanced|premium|siri/i.test(v.name) ? 6 : 0)
-      + (/google/i.test(v.name) ? 3 : 0)
-      + (/espeak|robot|compact/i.test(v.name) ? -5 : 0)
-      + (v.localService ? 0 : 1);
-    return voices.filter(v => score(v) > 0).sort((a, b) => score(b) - score(a))[0] || null;
-  }
-
-  // Decoded voice clips, fetched once; a missing file is remembered so it is not retried.
-  playClip(name, fallback) {
+  // ---- voices ----
+  // Lines from src/data/voices.json, pre-rendered with a neural voice (scripts/make-voices.py) into
+  // public/assets/voice/<lang>_<id>.mp3. Each plays from the speaker's position through a panner,
+  // so it swells as the car approaches, moves across the stereo field and fades as it drives past.
+  preloadVoices(lang) {
+    if (!this.ctx) return;
     this.clips ||= {};
-    const c = this.clips[name];
-    if (c === undefined) {
-      this.clips[name] = null;
-      fetch(import.meta.env.BASE_URL + `assets/voice/${name}.mp3`)
-        .then(r => (r.ok ? r.arrayBuffer() : Promise.reject()))
-        .then(b => this.ctx.decodeAudioData(b))
-        .then(buf => { this.clips[name] = buf; this.playClip(name); })
-        .catch(() => { this.clips[name] = false; fallback?.(); });
-      return true;
-    }
-    if (!c) return c === null;
-    const src = this.ctx.createBufferSource();
-    src.buffer = c;
-    const g = this.ctx.createGain(); g.gain.value = 1.2;
-    src.connect(g).connect(this.sfx);
-    src.start();
-    return true;
+    for (const l of VOICES) if (l.lang === lang) this.loadClip(`${l.lang}_${l.id}`);
+  }
+
+  loadClip(name) {
+    this.clips ||= {};
+    if (name in this.clips) return this.clips[name];
+    this.clips[name] = fetch(import.meta.env.BASE_URL + `assets/voice/${name}.mp3`)
+      .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+      .then(b => this.ctx.decodeAudioData(b))
+      .then(buf => (this.clips[name] = buf))
+      .catch(() => (this.clips[name] = null));
+    return this.clips[name];
+  }
+
+  // Ids available for a line family in a language, e.g. voiceIds('dodge_', 'pt').
+  voiceIds(prefix, lang) { return VOICES.filter(l => l.lang === lang && l.id.startsWith(prefix)).map(l => l.id); }
+
+  // Text of a line (what the floater shows), or null when the line does not exist.
+  voiceText(id, lang) { return VOICES.find(l => l.id === id && l.lang === lang)?.text ?? null; }
+
+  voice(id, lang, pos) {
+    if (!this.ctx) return;
+    const name = `${lang}_${id}`;
+    const clip = this.clips?.[name] ?? this.loadClip(name);
+    const play = buf => {
+      if (!buf) return;
+      const c = this.ctx, src = c.createBufferSource();
+      src.buffer = buf;
+      const pan = c.createPanner();
+      pan.panningModel = 'equalpower';
+      pan.distanceModel = 'inverse';
+      pan.refDistance = 6; pan.rolloffFactor = 1.6; pan.maxDistance = 120;
+      pan.positionX.value = pos.x; pan.positionY.value = pos.y; pan.positionZ.value = pos.z;
+      const g = c.createGain(); g.gain.value = 1.6;
+      src.connect(pan).connect(g).connect(this.sfx);
+      src.start();
+    };
+    if (clip instanceof Promise) clip.then(play); else play(clip);
+  }
+
+  // Called every frame with the camera: the ears for the positioned voices.
+  setListener(camera) {
+    const l = this.ctx?.listener;
+    if (!l || !l.positionX) return;
+    const p = camera.position, f = this.tmpF ||= camera.position.clone(), u = this.tmpU ||= camera.position.clone();
+    camera.getWorldDirection(f);
+    u.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    const t = this.ctx.currentTime + 0.05;
+    l.positionX.linearRampToValueAtTime(p.x, t); l.positionY.linearRampToValueAtTime(p.y, t); l.positionZ.linearRampToValueAtTime(p.z, t);
+    l.forwardX.value = f.x; l.forwardY.value = f.y; l.forwardZ.value = f.z;
+    l.upX.value = u.x; l.upY.value = u.y; l.upZ.value = u.z;
   }
 
   // ---- radio ----

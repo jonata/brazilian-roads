@@ -60,18 +60,25 @@ export function roadTexture(opts = {}) {
     for (let k = 0; k < 6; k++) { px += (Math.random() - 0.5) * 30; py += (Math.random() - 0.3) * 24; ctx.lineTo(px, py); }
     ctx.stroke();
   }
-  // edge lines (worn)
+  // markings: consistent lines and dashes, worn by fading paint (a smooth random walk of the paint
+  // density along the road) rather than by missing pieces
   const worn = opts.worn ?? 0.35;
-  for (const m of [-5.6, 5.6]) {
-    ctx.fillStyle = '#e8e6dc';
-    for (let py = 0; py < H; py += 4) if (Math.random() > worn) ctx.fillRect(x(m) - 3, py, 6, 4);
-  }
-  // center double yellow / dashed
-  ctx.fillStyle = '#e8b923';
-  for (let py = 0; py < H; py += 4) {
-    if (Math.random() > worn) ctx.fillRect(x(-0.12) - 2, py, 4, 4);
-    if (Math.random() > worn && (py % 128) < 72) ctx.fillRect(x(0.12) - 2, py, 4, 4);
-  }
+  const fade = () => { let a = 1; const out = []; for (let py = 0; py < H; py += 8) { a = Math.min(1, Math.max(0.25, a + (Math.random() - 0.5) * 0.35)); out.push(1 - worn + worn * a); } return out; };
+  const paint = (cx, w, color, dash = null) => {
+    const f = fade();
+    for (let py = 0, i = 0; py < H; py += 8, i++) {
+      if (dash && (py % dash[0]) >= dash[1]) continue;
+      ctx.globalAlpha = f[i];
+      ctx.fillStyle = color;
+      ctx.fillRect(cx - w / 2, py, w, 8);
+    }
+    ctx.globalAlpha = 1;
+  };
+  for (const m of [-5.6, 5.6]) paint(x(m), 6, '#e8e6dc');
+  paint(x(-0.12), 4, '#e8b923');
+  paint(x(0.12), 4, '#e8b923', [128, 72]); // dashed: 1.4 m paint, 1.1 m gap
+  // grime over the paint (tyres polish the asphalt, dust settles)
+  speckle(ctx, W, H, 1400, ['rgba(40,40,40,0.5)', 'rgba(70,70,68,0.4)'], 2);
   // shoulder: gravel to grass
   speckle(ctx, x(-6), H, 2500, ['#6b5a3e', '#8e7b58', '#5a6b3a'], 3);
   ctx.save(); ctx.translate(x(6), 0);
@@ -110,7 +117,8 @@ export function signTexture(text, { bg = '#1f6b3a', fg = '#ffffff', border = '#f
   ctx.fillStyle = fg;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const words = text.split(' ');
-  let size = 64, lines;
+  // start big (readable at distance) and shrink only as far as the text needs to fit
+  let size = Math.round(h * 0.42), lines;
   const maxW = w - 60 - (icon ? h * 0.6 : 0);
   do {
     ctx.font = `${font} ${size}px "Bebas Neue", Impact, "Arial Narrow", sans-serif`;

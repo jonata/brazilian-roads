@@ -32,7 +32,7 @@ export class HUD {
       <div class="hud-top">
         <div class="panel damage-panel">
           <div class="label">${s.damage}</div>
-          <div class="dmg-row"><div class="dmg-value" id="h-dmg">0.0%</div>${carStates(race.player.def)}</div>
+          <div class="dmg-row"><div class="dmg-value" id="h-dmg">0.0%</div>${carStates(race.player.def, race.player.model.glb ? carClean : null)}</div>
           <div class="bill"><span>${s.repair}:</span> <b id="h-bill">R$ 0,00</b></div>
           <div class="patience"><img class="truck" id="h-truck" src="${truckIcon}" alt=""><div><div class="label">${s.patience}</div><div class="bar"><i id="h-pat"></i></div></div></div>
         </div>
@@ -70,6 +70,14 @@ export class HUD {
     this.prog = this.el('h-prog'); this.floatRoot = this.el('h-floaters');
     this.needle = this.el('h-needle'); this.truck = this.el('h-truck'); this.carIcon = this.el('h-caricon');
     this.needleA = DIAL_START; this.carState = -1;
+    // the icon is rendered from the player's model once its textures have loaded
+    if (race.player.model.glb) setTimeout(() => {
+      const url = vehicleIcon(race.player.model.root, race.player.def.id);
+      const img = this.carIcon?.querySelector('img'), cracks = this.carIcon?.querySelector('.cracks');
+      if (url && img) img.src = url;
+      // the cracks only show on the car's own silhouette
+      if (url && cracks) cracks.style.maskImage = cracks.style.webkitMaskImage = `url(${url})`;
+    }, 1500);
     this.prog.innerHTML = race.vehicles.map((v, i) => `<i class="${v.isPlayer ? 'me' : ''}" data-i="${i}"></i>`).join('');
     this.progDots = [...this.prog.children];
     this.root.querySelectorAll('.hud-buttons [data-action]').forEach(b => b.addEventListener('click', () => this.app.input.emit('action', b.dataset.action)));
@@ -83,7 +91,7 @@ export class HUD {
   update(race, dt) {
     const p = race.player;
     this.dmg.textContent = p.damage.toFixed(1) + '%';
-    this.dmg.style.color = p.damage < 20 ? '#7CFC9A' : p.damage < 50 ? '#ffd166' : '#ff4d4d';
+    this.dmg.style.color = p.damage < 25 ? "#7CFC9A" : p.damage < 55 ? "#ffd166" : "#ff4d4d";
     this.bill.textContent = brl((p.damage / 100) * p.def.repairBase * 2);
     this.pat.style.width = (race.patience * 100).toFixed(0) + '%';
     this.pat.classList.toggle('low', race.patience < 0.35);
@@ -116,18 +124,20 @@ export class HUD {
       this.tmp.copy(f.pos).y += k * 1.5;
       this.tmp.project(cam);
       if (this.tmp.z > 1) { f.el.style.opacity = 0; continue; }
-      const x = (this.tmp.x * 0.5 + 0.5) * window.innerWidth;
-      const y = (-this.tmp.y * 0.5 + 0.5) * window.innerHeight;
+      // keep the text inside the screen, clear of the corners' panels
+      const w = window.innerWidth, h = window.innerHeight, mx = Math.min(140, w * 0.14);
+      const x = Math.min(w - mx, Math.max(mx, (this.tmp.x * 0.5 + 0.5) * w));
+      const y = Math.min(h * 0.8, Math.max(h * 0.2, (-this.tmp.y * 0.5 + 0.5) * h));
       f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${f.scale * (k < 0.1 ? 0.6 + k * 4 : 1)})`;
       f.el.style.opacity = k > 0.75 ? (1 - k) * 4 : 1;
     }
   }
 
-  floater(text, pos, color = '#fff', scale = 1) {
-    if (!this.floatRoot) return;
+  floater(text, pos, color = '#fff', scale = 1, { bubble = false } = {}) {
+    if (!this.floatRoot || !text) return;
     if (this.floaters.length > 7) { const old = this.floaters.shift(); old.el.remove(); }
     const el = document.createElement('div');
-    el.className = 'floater';
+    el.className = bubble ? 'floater bubble' : 'floater';
     el.textContent = text;
     el.style.color = color;
     this.floatRoot.appendChild(el);
@@ -190,11 +200,50 @@ function carIcon(def) {
     : `<svg viewBox="0 0 64 32"><path d="M4 22 L6 14 L18 12 L26 4 L44 4 L52 12 L60 14 L60 22 Z" fill="currentColor"/>${def.legendary ? '<path d="M18 2 L50 2" stroke="#ccc" stroke-width="2"/>' : ''}<circle cx="16" cy="24" r="6" fill="#111" stroke="currentColor" stroke-width="2"/><circle cx="48" cy="24" r="6" fill="#111" stroke="currentColor" stroke-width="2"/></svg>`;
 }
 
-// Cars get the illustrated clean / dented / wrecked stickers (cross-faded by damage); motorcycles
-// keep the line icon.
-function carStates(def) {
+// The damage icon is the player's own vehicle, rendered side-on once at race start; its three
+// damage stages are treatments of that picture (dents and cracks, then smoke and a sag). Falls
+// back to the illustrated sticker car when the render is not possible.
+function carStates(def, photo) {
+  if (photo) {
+    return `<div class="car-icon art photo" id="h-caricon" data-state="0"><img src="${photo}" alt=""><i class="cracks"></i><i class="smoke"></i></div>`;
+  }
   if (def.kind === 'moto') return `<div class="car-icon" id="h-caricon">${carIcon(def)}</div>`;
   return `<div class="car-icon art" id="h-caricon" data-state="0">${[carClean, carDented, carWrecked].map((src, i) => `<img src="${src}" data-s="${i}" alt="">`).join('')}</div>`;
+}
+
+let iconCache = new Map();
+function vehicleIcon(root, id) {
+  const key = id;
+  if (iconCache.has(key)) return iconCache.get(key);
+  let url = null;
+  try {
+    const W = 256, H = 128;
+    const r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+    r.setSize(W, H, false);
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xdde8ff, 0x4a3a2a, 2.2));
+    const key1 = new THREE.DirectionalLight(0xffffff, 2.5); key1.position.set(3, 4, 2); scene.add(key1);
+    const car = root.clone(true);
+    car.position.set(0, 0, 0); car.quaternion.identity();
+    // only the car itself: no light cones, glows or shadow discs
+    car.traverse(o => { if (o.isMesh && (o.material.transparent || o.material.blending === THREE.AdditiveBlending)) o.visible = false; });
+    scene.add(car);
+    // frame what is drawn: hidden parts (the procedural body, the 11 m night beams) don't count
+    car.updateMatrixWorld(true);
+    const bb = new THREE.Box3();
+    car.traverseVisible(o => { if (o.isMesh) bb.expandByObject(o); });
+    const c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
+    const half = Math.max(sz.z / 2, sz.y) * 1.05;
+    const cam = new THREE.OrthographicCamera(-half, half, half / 2, -half / 2, 0.1, 50);
+    cam.position.set(c.x + 10, c.y + 0.6, c.z); cam.lookAt(c.x, c.y, c.z);
+    r.render(scene, cam);
+    url = r.domElement.toDataURL('image/png');
+    r.dispose(); r.forceContextLoss();
+  } catch { url = null; }
+  iconCache.set(key, url);
+  return url;
 }
 
 // Illustrated dial face with ticks, numbers, red zone and needle drawn on top so they are exact.

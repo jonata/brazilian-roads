@@ -6,7 +6,7 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 
 const SETTINGS = {
   day: { elevation: 52, turbidity: 2.2, rayleigh: 2.6, mie: 0.003, mieG: 0.8, gain: 0.5 },
-  dusk: { elevation: 4, turbidity: 9, rayleigh: 2.6, mie: 0.006, mieG: 0.86, gain: 0.75 },
+  dusk: { elevation: 7, turbidity: 9, rayleigh: 2.8, mie: 0.008, mieG: 0.9, gain: 0.8 },
   overcast: { elevation: 40, turbidity: 18, rayleigh: 0.6, mie: 0.02, mieG: 0.7, gain: 0.5 },
 };
 
@@ -14,8 +14,9 @@ const SETTINGS = {
 export function sunDirection(theme) {
   const s = SETTINGS[skyKind(theme)] || SETTINGS.day;
   const el = theme.time === 'night' ? 22 : s.elevation;
-  // the moon hangs over the road ahead; the sun comes from behind-left
-  const az = theme.time === 'night' ? 18 : theme.time === 'dusk' ? -115 : -150;
+  // the moon hangs over the road ahead, so does the setting sun at dusk (the glow is the picture);
+  // by day the sun comes from behind-left
+  const az = theme.time === 'night' ? 18 : theme.time === 'dusk' ? 22 : -150;
   return new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - el), THREE.MathUtils.degToRad(az));
 }
 
@@ -42,16 +43,18 @@ export function createSky(theme, fog) {
   // nudge toward the route's art-directed sky colour (luminance-normalised)
   const tint = new THREE.Color(theme.sky);
   const lum = tint.r * 0.2126 + tint.g * 0.7152 + tint.b * 0.0722;
-  u.uTint = { value: new THREE.Vector3(tint.r, tint.g, tint.b).divideScalar(lum).lerp(new THREE.Vector3(1, 1, 1), 0.55) };
+  u.uTint = { value: new THREE.Vector3(tint.r, tint.g, tint.b).divideScalar(lum).lerp(new THREE.Vector3(1, 1, 1), kind === 'dusk' ? 0.3 : 0.55) };
+  u.uHz = { value: kind === 'dusk' ? 0.045 : 0.1 }; // how far up the horizon haze reaches
   sky.material.onBeforeCompile = sh => {
     sh.uniforms.uGain = u.uGain;
     sh.uniforms.uFog = u.uFog;
     sh.uniforms.uTint = u.uTint;
+    sh.uniforms.uHz = u.uHz;
     sh.fragmentShader = sh.fragmentShader
-      .replace('uniform vec3 up;', 'uniform vec3 up;\nuniform float uGain;\nuniform vec3 uFog, uTint;')
+      .replace('uniform vec3 up;', 'uniform vec3 up;\nuniform float uGain, uHz;\nuniform vec3 uFog, uTint;')
       .replace('#include <tonemapping_fragment>', `
         gl_FragColor.rgb *= uGain * mix(vec3(1.0), uTint, smoothstep(0.0, 0.25, direction.y));
-        float hz = 1.0 - smoothstep(-0.02, 0.1, direction.y);
+        float hz = 1.0 - smoothstep(-0.02, uHz, direction.y);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uFog, hz * 0.9);
         #include <tonemapping_fragment>`);
   };
@@ -78,8 +81,8 @@ function nightSky(theme, fog) {
         vec3 d = normalize(vDir);
         vec3 c = mix(horizon, top, pow(clamp(d.y, 0.0, 1.0), 0.45));
         float m = dot(d, moonDir);
-        c += vec3(0.75, 0.8, 0.9) * smoothstep(0.99975, 0.99985, m) * 6.0;   // moon disc
-        c += vec3(0.25, 0.3, 0.42) * pow(max(m, 0.0), 400.0) * 0.6;           // halo
+        c += vec3(0.82, 0.84, 0.88) * smoothstep(0.99982, 0.9999, m) * 2.2;  // moon disc (bloom adds the glow)
+        c += vec3(0.2, 0.24, 0.34) * pow(max(m, 0.0), 1400.0) * 0.5;          // tight halo
         c = mix(c, fogC, (1.0 - smoothstep(-0.02, 0.18, d.y)) * 0.9);
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>

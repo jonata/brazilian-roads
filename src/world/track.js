@@ -1,11 +1,16 @@
 // Visual world for a route: road and terrain meshes, scenery, signs, start/finish arches.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sampleGrid, roadColumns, terrainColumns } from './groundPhysics.js';
 import { roadTexture, signTexture } from '../gfx/textures.js';
-import { scatter } from '../gfx/bake.js';
-import { asphaltMaps, photoSet, wettable } from '../gfx/surfaces.js';
+import { scatter, scatterGLB, consolidate } from '../gfx/bake.js';
+import { asphaltMaps, photoSet, wettable, puddleMask, surfaceUniforms } from '../gfx/surfaces.js';
 import * as P from './props.js';
 import { naturalTree } from './trees.js';
+import { FLORA, floraCard } from './flora.js';
+import { HOUSE_KITS, houseKit } from './houses.js';
+import crowd1 from './img/crowd1.webp';
+import crowd2 from './img/crowd2.webp';
 import { ROAD_HALF, mulberry32 } from './terrain.js';
 
 const BILLBOARDS = {
@@ -31,7 +36,7 @@ const BILLBOARDS = {
   ],
 };
 
-export function buildTrack(scene, terrain, route, quality, lang) {
+export function buildTrack(scene, terrain, route, quality, lang, props = {}, propsFar = null) {
   const group = new THREE.Group();
   scene.add(group);
   const rnd = mulberry32(route.length * 31 + 7);
@@ -41,7 +46,7 @@ export function buildTrack(scene, terrain, route, quality, lang) {
   const asphalt = asphaltMaps();
   // scanned asphalt: relief and roughness tile every ~2 m, albedo grain is laid in world space
   const scan = photoSet('asphalt');
-  const roadMat = wettable(new THREE.MeshStandardMaterial({ map: roadTexture(), vertexColors: true, roughness: 1, metalness: 0, normalMap: scan.normal, roughnessMap: scan.rough, normalScale: new THREE.Vector2(1, 1) }), { macro: 0.18, detail: quality.surfaceMaps ? scan : null });
+  const roadMat = wettable(new THREE.MeshStandardMaterial({ map: roadTexture(), vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.55, color: 0xf7efe4, normalMap: scan.normal, roughnessMap: scan.rough, normalScale: new THREE.Vector2(1, 1) }), { macro: 0.18, detail: quality.surfaceMaps ? scan : null, surf: photoSet('laterite').map });
   for (const t of [scan.normal, scan.rough]) t.repeat.set(6, 4.5);
   const cols = roadColumns(quality.roadStep);
   const dz = quality.roadDz;
@@ -52,6 +57,7 @@ export function buildTrack(scene, terrain, route, quality, lang) {
     g.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2));
     g.setIndex(new THREE.BufferAttribute(s.idx, 1));
     g.setAttribute('color', new THREE.BufferAttribute(roadColors(terrain, s, cols), 3));
+    g.setAttribute('surf', new THREE.BufferAttribute(roadSurface(terrain, s, cols, route), 3));
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, roadMat);
     m.receiveShadow = true;
@@ -68,7 +74,8 @@ export function buildTrack(scene, terrain, route, quality, lang) {
   const tint = new THREE.Color(ch(g0.r, a.r), ch(g0.g, a.g), ch(g0.b, a.b));
   // Low quality keeps only the albedo: the extra lookups over the whole field cost weak GPUs most
   const maps = quality.surfaceMaps ? { normalMap: ground.normal, roughnessMap: ground.rough } : {};
-  const terMat = wettable(new THREE.MeshStandardMaterial({ map: ground.map, ...maps, color: tint, roughness: 1 }), { puddles: false, macro: 0.55, gloss: 0.45 });
+  // the shoulders erode to bare earth (red laterite) for a few metres, ragged, then grass takes over
+  const terMat = wettable(new THREE.MeshStandardMaterial({ map: ground.map, ...maps, color: tint, roughness: 1 }), { puddles: false, macro: 0.55, gloss: 0.45, surf: photoSet('laterite').map });
   const tcols = terrainColumns();
   for (let z = terrain.start - 100; z < terrain.end + 100; z += 200) {
     const s = sampleGrid(terrain, z, z + 200, 2.5, tcols, { skipInner: true, sink: 0.02 });
@@ -76,12 +83,23 @@ export function buildTrack(scene, terrain, route, quality, lang) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(s.pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2));
+    const shoulder = new Float32Array((s.pos.length / 3) * 3);
+    for (let i = 0; i < s.pos.length / 3; i++) {
+      const t = Math.abs(tcols[i % tcols.length]) - ROAD_HALF, zz = s.pos[i * 3 + 2];
+      const reach = 3 + 2.5 * (0.5 + 0.5 * Math.sin(zz * 0.09 + Math.sin(zz * 0.023) * 3));
+      shoulder[i * 3] = Math.max(0, Math.min(1, (reach - t) / 2.5)) * 0.95;
+    }
+    g.setAttribute('surf', new THREE.BufferAttribute(shoulder, 3));
     g.setIndex(new THREE.BufferAttribute(s.idx, 1));
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, terMat);
     m.receiveShadow = true;
     group.add(m);
   }
+
+  potholeDecals(group, terrain);
+  bumpDecals(group, terrain);
+  wearDecals(group, terrain, quality);
 
   // ---- water: floods and fish potholes ----
   const waterMat = new THREE.MeshPhysicalMaterial({ color: 0x4a4632, roughness: 0.02, metalness: 0, ior: 1.33, reflectivity: 0.6, transparent: true, opacity: 0.9, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.15, 0.15) });
@@ -95,22 +113,25 @@ export function buildTrack(scene, terrain, route, quality, lang) {
     group.add(w);
     seg.waterY = w.position.y;
   }
+  // muddy pothole water: dark, mostly opaque, reflecting little (a glossy disc only mirrors the sky)
+  const holeWater = new THREE.MeshStandardMaterial({ color: 0x2a2416, roughness: 0.06, metalness: 0, envMapIntensity: 0.45, transparent: true, opacity: 0.88, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.1, 0.1) });
   for (const f of terrain.features.filter(f => f.water)) {
-    const w = new THREE.Mesh(new THREE.CircleGeometry(f.r * 0.85, 16), waterMat);
+    const w = new THREE.Mesh(new THREE.CircleGeometry(f.r * 0.85, 20), holeWater);
     w.rotation.x = -Math.PI / 2;
-    const x = terrain.cx(f.z) + f.u;
+    const x = terrain.xAt(f.u, f.z);
     w.position.set(x, terrain.heightLocal(f.u, f.z) + f.depth * 0.55, f.z);
     group.add(w);
   }
 
   // ---- scenery (instanced) ----
+  // photo-card species (flora.js) where they fit the biome, imported or procedural models otherwise
   const sideKinds = {
-    farm: [['round', 0.5], ['palm', 0.15], ['house', 0.12], ['fence', 0.23]],
-    town: [['house', 0.45], ['round', 0.3], ['palm', 0.15], ['pole', 0.1]],
-    sertao: [['cactus', 0.4], ['dry', 0.35], ['house', 0.1], ['fence', 0.15]],
-    jungle: [['jungle', 0.7], ['banana', 0.2], ['palm', 0.1]],
+    farm: [['mango', 0.22], ['cerrado', 0.1], ['ipe', 0.06], ['euca', 0.08], ['bamboo', 0.05], ['shrub', 0.12], ['palm', 0.08], ['house', 0.12], ['fence', 0.17]],
+    town: [['house', 0.42], ['mango', 0.18], ['ipe', 0.08], ['shrub', 0.1], ['palm', 0.12], ['pole', 0.1]],
+    sertao: [['mandacaru', 0.18], ['xiquexique', 0.16], ['caatinga', 0.33], ['house', 0.1], ['fence', 0.13], ['cerrado', 0.1]],
+    jungle: [['amazon', 0.38], ['jungle', 0.17], ['banana', 0.18], ['bamboo', 0.1], ['shrub', 0.1], ['palm', 0.07]],
     carnival: [['house', 0.55], ['palm', 0.25], ['pole', 0.2]],
-  }[theme.roadside] || [['round', 1]];
+  }[theme.roadside] || [['mango', 1]];
   const buckets = {};
   const spacing = quality.sceneryDensity;
   for (let z = terrain.start; z < terrain.end; z += spacing) {
@@ -118,15 +139,39 @@ export function buildTrack(scene, terrain, route, quality, lang) {
       if (rnd() < 0.25) continue;
       let r = rnd(), k = sideKinds[0][0];
       for (const [name, w] of sideKinds) { if ((r -= w) <= 0) { k = name; break; } }
-      const u = side * (k === 'house' ? 14 + rnd() * 14 : k === 'fence' ? 9.5 : k === 'pole' ? 8 : 10 + rnd() * 30);
+      const u = side * (k === 'house' ? 14 + rnd() * 14 : k === 'fence' ? 9.5 : k === 'pole' ? 8 : k === 'shrub' || k === 'xiquexique' ? ROAD_HALF + 2.5 + rnd() * 8 : k === 'amazon' || k === 'euca' ? 14 + rnd() * 30 : 10 + rnd() * 30);
       const zz = z + rnd() * spacing;
-      const x = terrain.cx(zz) + u;
+      const x = terrain.xAt(u, zz);
       (buckets[k] ||= []).push({ x, y: terrain.height(x, zz) - 0.05, z: zz, rot: k === 'fence' ? terrain.heading(zz) : k === 'house' ? terrain.heading(zz) + (side > 0 ? -Math.PI / 2 : Math.PI / 2) : rnd() * 6.28, scale: k === 'house' || k === 'fence' || k === 'pole' ? 1 : 0.8 + rnd() * 0.6 });
     }
   }
   const houseColors = [0xf2d16b, 0xf4a3a8, 0x9ed8e6, 0xb5e48c, 0xffffff, 0xf7b267];
+  const shadowsBig = quality.shadows > 0, shadowsSmall = quality.shadows > 1;
+  // imported models replace the procedural ones where they exist
+  // with a far set (simplified copies), chunks switch to it beyond the LOD distance
+  const lods = (group.userData.lods = []);
+  const lod = name => (propsFar?.[name] ? { far: propsFar[name], lods } : {});
+  const imported = {
+    // photographed Brazilian facades on simple one-storey kits, half of them with a water tank
+    house: list => {
+      const kits = theme.roadside === 'farm' || theme.roadside === 'town' ? HOUSE_KITS : ['house', 'mercadinho'];
+      const n = kits.length * 2;
+      for (let i = 0; i < n; i++) {
+        const part = list.filter((_, j) => j % n === i);
+        if (part.length) scatterGLB(group, houseKit(kits[i % kits.length], i >= kits.length), part, { shadows: shadowsBig });
+      }
+    },
+    palm: props.palm && (list => scatterGLB(group, props.palm, list, { height: 8.5, shadows: shadowsSmall, ...lod('palm') })),
+    jungle: props.jungletree && (list => scatterGLB(group, props.jungletree, list, { height: 15, shadows: shadowsSmall, ...lod('jungletree') })),
+    banana: props.banana && (list => scatterGLB(group, props.banana, list, { height: 3.4, shadows: shadowsSmall, ...lod('banana') })),
+  };
+  for (const kind of Object.keys(FLORA)) {
+    const low = kind === 'shrub' || kind === 'xiquexique';
+    imported[kind] = list => scatterGLB(group, floraCard(kind), list.map(t => ({ ...t, scale: t.scale * (low ? 1 : 0.85) })), { height: FLORA[kind].height, shadows: low ? false : shadowsSmall });
+  }
   for (const [k, list] of Object.entries(buckets)) {
-    if (k === 'house') {
+    if (imported[k]) imported[k](list);
+    else if (k === 'house') {
       // a few color variants, each instanced
       houseColors.forEach((c, i) => scatter(group, P.house(c, i % 2 ? 0xb4532a : 0x8e3b1f), list.filter((_, j) => j % houseColors.length === i), { shadows: quality.shadows > 0 }));
     } else if (k === 'fence') scatter(group, P.fence(spacing * 0.9), list, { shadows: false });
@@ -140,6 +185,20 @@ export function buildTrack(scene, terrain, route, quality, lang) {
       for (let v = 0; v < 3; v++) scatter(group, naturalTree(k, v), list.filter((_, j) => j % 3 === v), { shadows: quality.shadows > 1, smooth: true });
     }
   }
+
+  // ---- grazing zebu cattle and roadside set pieces ----
+  if (props.zebu && ['farm', 'town', 'sertao'].includes(theme.roadside)) {
+    const herd = [];
+    for (let z = 60; z < terrain.length; z += 45 + rnd() * 60) {
+      const u = (rnd() < 0.5 ? -1 : 1) * (16 + rnd() * 30), x = terrain.xAt(u, z);
+      for (let n = 0, cnt = 1 + Math.floor(rnd() * 3); n < cnt; n++) {
+        const zz = z + (rnd() - 0.5) * 8, xx = x + (rnd() - 0.5) * 8;
+        herd.push({ x: xx, y: terrain.height(xx, zz) - 0.05, z: zz, rot: rnd() * 6.28, scale: 0.9 + rnd() * 0.25 });
+      }
+    }
+    scatterGLB(group, props.zebu, herd, { height: 1.6, shadows: shadowsSmall, ...lod('zebu') });
+  }
+  setPieces(group, terrain, rnd, props, theme, shadowsSmall);
 
   // ---- route signs & billboards ----
   const signs = [];
@@ -188,13 +247,36 @@ export function buildTrack(scene, terrain, route, quality, lang) {
     place(trio, terrain, terrain.length * 0.5, ROAD_HALF + 8);
     group.add(trio);
     // bunting
+    // every string of flags is one mesh
+    const strings = [];
     for (let z = 20; z < terrain.length; z += 18) {
-      const c = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2 + 6, 0.5), new THREE.MeshBasicMaterial({ map: bunting(), transparent: true, side: THREE.DoubleSide, alphaTest: 0.4 }));
-      c.position.set(terrain.cx(z), terrain.base(z) + 6, z);
-      c.rotation.y = terrain.heading(z);
-      group.add(c);
+      const g = new THREE.PlaneGeometry(ROAD_HALF * 2 + 6, 0.5);
+      g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(terrain.cx(z), terrain.base(z) + 6, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), terrain.heading(z)), new THREE.Vector3(1, 1, 1)));
+      strings.push(g);
+    }
+    group.add(new THREE.Mesh(mergeGeometries(strings), new THREE.MeshBasicMaterial({ map: bunting(), transparent: true, side: THREE.DoubleSide, alphaTest: 0.4 })));
+    // party light chains under the flags: emissive bulbs the night bloom turns into a glow
+    const bulbs = [], colors = [0xffd23f, 0xff4fa3, 0x4fd0ff, 0x7cfc9a, 0xff7a1a];
+    for (let z = 20; z < terrain.length; z += 18) for (let k = -10; k <= 10; k++) {
+      const u = k * (ROAD_HALF + 3) / 10, x = terrain.xAt(u, z);
+      bulbs.push({ p: new THREE.Vector3(x, terrain.base(z) + 5.55 - (1 - (k / 10) ** 2) * 0.6, z), c: colors[(k + 20 + Math.round(z)) % colors.length] });
+    }
+    const bulbMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), bulbs.length);
+    const bm = new THREE.Matrix4(), bc = new THREE.Color();
+    bulbs.forEach((b, i) => { bulbMesh.setMatrixAt(i, bm.makeTranslation(b.p.x, b.p.y, b.p.z)); bulbMesh.setColorAt(i, bc.set(b.c).multiplyScalar(3)); });
+    group.add(bulbMesh);
+    // revellers lining both sides of the street: photo cut-outs facing the road
+    for (const [img, side] of [[crowd1, 1], [crowd2, -1], [crowd2, 1], [crowd1, -1]]) {
+      const tex = new THREE.TextureLoader().load(img); tex.colorSpace = THREE.SRGBColorSpace;
+      const card = new THREE.Group();
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(608 / 320, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: 0x332222, emissiveMap: tex }));
+      card.add(plane);
+      const spots = [];
+      for (let z = 30 + (side > 0 ? 0 : 11) + (img === crowd2 ? 23 : 0); z < terrain.length - 20; z += 46) spots.push({ x: terrain.xAt(side * (ROAD_HALF + 2.2 + rnd() * 1.5), z), y: terrain.height(terrain.xAt(side * (ROAD_HALF + 2.5), z), z), z, rot: terrain.heading(z) + (side > 0 ? -Math.PI / 2 : Math.PI / 2), scale: 0.95 + rnd() * 0.15 });
+      scatterGLB(group, card, spots, { height: 1.75, shadows: false });
     }
   }
+  consolidate(group);
   return { group, signs };
 }
 
@@ -207,23 +289,17 @@ function roadColors(terrain, s, cols) {
     const seg = terrain.segmentAt(z);
     if (seg && Math.abs(u) <= ROAD_HALF + 0.5) {
       const fade = Math.min(1, (z - seg.z0) / 8, (seg.z1 - z) / 8);
-      const tint = seg.type === 'dirt' ? [1.6, 1.15, 0.75] : seg.type === 'mud' ? [0.75, 0.55, 0.35] : seg.type === 'flood' ? [0.7, 0.65, 0.5] : [1, 1, 1];
+      const tint = seg.type === 'flood' ? [0.7, 0.65, 0.5] : [1, 1, 1]; // dirt and mud: roadSurface
       r += (tint[0] - 1) * fade; g += (tint[1] - 1) * fade; b += (tint[2] - 1) * fade;
     }
     const f = terrain.featureAt(u, z, 0.25);
     if (f) {
       if (f.type === 'bump') {
-        if (f.painted && Math.floor((u + 7) / 0.8) % 2 === 0) { r = 1.9; g = 1.6; b = 0.3; }
-        else { r *= 0.95; g *= 0.95; b *= 0.95; }
-      } else {
-        const d = Math.hypot(u - f.u, z - f.z) / f.r;
-        const k = 1 - Math.min(1, d);
-        // dirt and gravel inside, a dark crumbly lip, lighter cracked asphalt around it
-        if (d < 0.72) { r = 0.62; g = 0.5; b = 0.38; }
-        else if (d < 0.95) { r = 0.32; g = 0.3; b = 0.28; }
-        else { r *= 1.15; g *= 1.15; b *= 1.12; }
-        if (f.water && d < 0.8) { r = 0.4; g = 0.45; b = 0.4; }
-        if (f.painted) { r = 0.4 + k * 0.4; g = 1.1; b = 0.35; } // painted for the Copa
+        // the bump's paint is a decal (bumpDecals); the road under it stays plain
+      } else if (f.type === 'pothole' && f.painted) {
+        // painted for the Copa (the hole itself is a decal, see potholeDecals)
+        const k = 1 - Math.min(1, Math.hypot(u - f.u, z - f.z) / f.r);
+        r = 0.4 + k * 0.4; g = 1.1; b = 0.35;
       }
     }
     col[i * 3] = r; col[i * 3 + 1] = g; col[i * 3 + 2] = b;
@@ -231,8 +307,29 @@ function roadColors(terrain, s, cols) {
   return col;
 }
 
+// Per-vertex unpaved amount (x dirt, y mud, z wheel-track) for the road shader: whole routes marked
+// `surface: 'dirt'`, and the dirt/mud stretches, faded in over 8 m with a ragged edge.
+function roadSurface(terrain, s, cols, route) {
+  const out = new Float32Array((s.pos.length / 3) * 3);
+  for (let i = 0; i < s.pos.length / 3; i++) {
+    const z = s.pos[i * 3 + 2], u = cols[i % cols.length];
+    let dirt = route.surface === 'dirt' ? 1 : 0, mud = 0;
+    const seg = terrain.segmentAt(z);
+    if (seg && (seg.type === 'dirt' || seg.type === 'mud')) {
+      const edge = 8 + Math.sin(u * 1.7 + z * 0.3) * 3;
+      const fade = Math.max(0, Math.min(1, (z - seg.z0) / edge, (seg.z1 - z) / edge));
+      if (seg.type === 'dirt') dirt = Math.max(dirt, fade); else { mud = fade; dirt = Math.max(dirt, fade * 0.6); }
+    }
+    // compacted wheel tracks in both lanes (darker, smoother earth)
+    let rut = 0;
+    for (const lane of [-2.2, 2.2]) for (const side of [-0.85, 0.85]) rut = Math.max(rut, Math.exp(-((u - lane - side) ** 2) / 0.09));
+    out[i * 3] = dirt; out[i * 3 + 1] = mud; out[i * 3 + 2] = rut;
+  }
+  return out;
+}
+
 export function place(obj, terrain, z, u, yaw = 0) {
-  const x = terrain.cx(z) + u;
+  const x = terrain.xAt(u, z);
   obj.position.set(x, terrain.height(x, z), z);
   obj.rotation.y = terrain.heading(z) + yaw;
   return obj;
@@ -275,3 +372,289 @@ function bunting() {
   buntingTex.colorSpace = THREE.SRGBColorSpace;
   return buntingTex;
 }
+
+// Clusters that make the roadside read as lived-in, every ~130-200 m on alternating sides: a
+// borracharia (stacked tyres, drum, gas cylinder, crates and its hand-painted sign), a rusted
+// pickup left to die, a utility box with crates. Each model is scattered once for all clusters.
+function setPieces(group, terrain, rnd, props, theme, shadows) {
+  const out = { tyre: [], tyreUp: [], barrel: [], gas: [], crate: [], wreck: [], box: [] };
+  const at = (u, z, rot, scale = 1) => { const x = terrain.xAt(u, z); return { x, y: terrain.height(x, z) - 0.02, z, rot, scale }; };
+  let side = rnd() < 0.5 ? -1 : 1;
+  for (let z = 90; z < terrain.length - 40; z += 130 + rnd() * 70) {
+    side = -side;
+    const h = terrain.heading(z), face = h + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
+    const u0 = side * (ROAD_HALF + 4 + rnd() * 2);
+    const kind = theme.roadside === 'jungle' ? (rnd() < 0.5 ? 'wreck' : 'stand') : ['borracharia', 'wreck', 'stand', 'borracharia'][Math.floor(rnd() * 4)];
+    if (kind === 'borracharia') {
+      for (let st = 0; st < 3; st++) {
+        const du = side * st * 0.9, dz = (rnd() - 0.5) * 0.4;
+        const n = 3 + Math.floor(rnd() * 4);
+        for (let k = 0; k < n; k++) { const p = at(u0 + du, z + dz + st * 0.3, rnd() * 6.28); p.y += k * 0.24; out.tyre.push(p); }
+      }
+      for (let k = 0; k < 3; k++) out.tyreUp.push(at(u0 + side * 2.6, z - 1.2 + k * 0.45, face + Math.PI / 2));
+      out.barrel.push(at(u0 - side * 0.8, z + 1.6, rnd() * 6.28));
+      out.gas.push(at(u0 + side * 1.8, z + 1.5, rnd() * 6.28));
+      out.crate.push(at(u0 + side * 0.6, z - 2, face), at(u0 + side * 0.6, z - 2, face + 0.3));
+      out.crate[out.crate.length - 1].y += 0.55;
+      const sign = P.signPost('BORRACHARIA 24H', { bg: '#f4f1e8', fg: '#c1121f', w: 2.8, h: 0.9, poleH: 1.6 });
+      place(sign, terrain, z + 3, u0 - side * 1.6);
+      sign.rotation.y = face + Math.PI;
+      group.add(sign);
+    } else if (kind === 'wreck') {
+      out.wreck.push(at(side * (ROAD_HALF + 6 + rnd() * 4), z, face + (rnd() - 0.5) * 0.8));
+    } else {
+      out.box.push(at(u0, z, face + Math.PI));
+      out.crate.push(at(u0 + side * 1.2, z + 1.2, rnd() * 6.28), at(u0 + side * 1.2, z + 2.1, rnd() * 6.28));
+      out.gas.push(at(u0 - side * 0.6, z - 1.3, rnd() * 6.28));
+    }
+  }
+  scatterGLB(group, props.ph_old_tyre, out.tyre, { length: 0.75, pitch: Math.PI / 2, shadows });
+  scatterGLB(group, props.ph_old_tyre, out.tyreUp, { length: 0.75, shadows });
+  scatterGLB(group, props.ph_barrel_03, out.barrel, { height: 0.9, shadows });
+  scatterGLB(group, props.ph_propane_tank, out.gas, { height: 0.75, shadows });
+  scatterGLB(group, props.ph_wooden_crate_01, out.crate, { height: 0.55, shadows });
+  scatterGLB(group, props.rustypickup, out.wreck, { length: 5.2, shadows });
+  scatterGLB(group, props.ph_utility_box_01, out.box, { height: 1.6, shadows });
+}
+
+// Potholes as decals that follow the bowl in the road surface (the road mesh alone is too coarse
+// to draw them): photo gravel and dirt inside, darker and wetter towards the bottom, a broken
+// noisy rim and a dark crumbled ring; water-filled ones get a mirror-flat puddle. Every pothole
+// of the route is one merged mesh, a single draw call.
+function potholeDecals(group, terrain) {
+  const holes = terrain.features.filter(f => f.type === 'pothole');
+  if (!holes.length) return;
+  const N = 12, pos = [], uv = [], wet = [], idx = [];
+  for (const f of holes) {
+    const R = f.r * 1.12, base = pos.length / 3;
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+      const du = (i / N * 2 - 1) * R, dz = (j / N * 2 - 1) * R, u = f.u + du, z = f.z + dz;
+      pos.push(terrain.xAt(u, z), terrain.heightLocal(u, z) + 0.012, z);
+      uv.push(i / N, j / N);
+      wet.push(f.water ? 1 : 0, f.r, (f.z * 0.137) % 1);
+    }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('hole', new THREE.Float32BufferAttribute(wet, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const dirt = photoSet('laterite');
+  const mat = new THREE.MeshStandardMaterial({ map: dirt.map, normalMap: dirt.normal, roughness: 0.95, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const tPuddle = puddleMask();
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.tNoise = { value: tPuddle };
+    sh.uniforms.uWet = surfaceUniforms.uWet;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 hole; varying vec3 vHole; varying vec2 vLocal;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvHole = hole; vLocal = uv;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D tNoise; uniform float uWet; varying vec3 vHole; varying vec2 vLocal; float gRim; float gIn; float mud;')
+      .replace('#include <map_fragment>', `
+        vec2 q = vLocal * 2.0 - 1.0;
+        float ang = atan(q.y, q.x);
+        // ragged outline: radius wobbles with noise around the circle, different per hole
+        float wob = texture2D(tNoise, vec2(ang * 0.16 + vHole.z, vHole.z * 3.1)).r;
+        float d = length(q) / (0.80 + (wob - 0.5) * 0.36);
+        if (d > 1.0) discard;
+        // outside in: the road itself (the decal fades out), the broken asphalt's cut face (a few
+        // cm of lighter layer), its dark shadowed lip, then gravel base course and a muddy puddle
+        gIn = 1.0 - smoothstep(0.66, 0.74, d);
+        float face = smoothstep(0.72, 0.78, d) * (1.0 - smoothstep(0.84, 0.9, d));
+        gRim = smoothstep(0.62, 0.7, d) * (1.0 - smoothstep(0.74, 0.78, d));
+        vec4 dirtC = texture2D(map, vLocal * vHole.y * 1.4 + vHole.z);
+        float grain = texture2D(tNoise, vLocal * 9.0 + vHole.z).r;
+        vec3 gravel = mix(vec3(dot(dirtC.rgb, vec3(0.33))), dirtC.rgb, 0.35) * vec3(0.52, 0.47, 0.42) * (0.7 + grain * 0.6);
+        vec3 inner = gravel * mix(1.0, 0.5, smoothstep(0.6, 0.0, d));                     // darker deep down
+        mud = 1.0 - smoothstep(0.28 + wob * 0.12, 0.4 + wob * 0.12, d);
+        inner = mix(inner, vec3(0.07, 0.052, 0.036), mud * 0.85);
+        vec3 lip = vec3(0.03, 0.029, 0.03) * (0.8 + wob * 0.5);
+        vec3 cut = vec3(0.2, 0.185, 0.165) * (0.75 + grain * 0.5);
+        vec3 col = mix(mix(cut, lip, gRim), inner, gIn);
+        float a = max(max(gIn, gRim), face * (0.65 + grain * 0.35));
+        diffuseColor = vec4(col, a);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55, gIn * max(uWet, vHole.x));`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        float puddle = max(vHole.x * (1.0 - smoothstep(0.5, 0.7, d)), mud * 0.9) + uWet * gIn * 0.6;
+        roughnessFactor = mix(roughnessFactor, mix(0.04, 0.3, mud * (1.0 - vHole.x)), clamp(puddle, 0.0, 1.0)); // mud is a dull mirror`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(mix(normal, nonPerturbedNormal, clamp(max(vHole.x, mud) * gIn + (1.0 - gIn) * 0.6, 0.0, 1.0)));`);
+  };
+  mat.customProgramCacheKey = () => 'pothole';
+  const m = new THREE.Mesh(g, mat);
+  m.receiveShadow = true;
+  group.add(m);
+}
+
+// ---- surface wear: patches, cracks, tyre shreds, roadkill ----
+// One canvas atlas, four cells: fresh tar patch, old grey patch, alligator cracking, a long tear.
+// Drawn into an alpha mask so the asphalt shows through around them.
+let wearAtlas = null;
+function wearTexture() {
+  if (wearAtlas) return wearAtlas;
+  const N = 512, c = document.createElement('canvas'); c.width = c.height = N * 2;
+  const ctx = c.getContext('2d');
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const ragged = (x0, y0, w, h, inset) => {
+    ctx.beginPath();
+    const pts = [];
+    for (let i = 0; i < 36; i++) {
+      const t = i / 36, side = Math.floor(t * 4), f = (t * 4) % 1;
+      const j = () => (rnd() - 0.5) * inset;
+      const p = [[x0 + f * w, y0], [x0 + w, y0 + f * h], [x0 + w - f * w, y0 + h], [x0, y0 + h - f * h]][side];
+      pts.push([p[0] + j(), p[1] + j()]);
+    }
+    pts.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+    ctx.closePath();
+  };
+  // cell 0: fresh, glossy-black tar patch with a lighter sealed seam
+  ragged(30, 30, N - 60, N - 60, 26); ctx.fillStyle = '#0d0d0e'; ctx.fill();
+  ctx.lineWidth = 7; ctx.strokeStyle = '#2e2d2b'; ctx.stroke();
+  for (let i = 0; i < 1600; i++) { ctx.fillStyle = `rgba(60,60,60,${rnd() * 0.5})`; ctx.fillRect(30 + rnd() * (N - 60), 30 + rnd() * (N - 60), 2, 2); }
+  // cell 1: old grey patch, cracked at the joint
+  ctx.save(); ctx.translate(N, 0);
+  ragged(24, 24, N - 48, N - 48, 34); ctx.fillStyle = '#3c3b39'; ctx.fill();
+  ctx.lineWidth = 5; ctx.strokeStyle = '#141414'; ctx.stroke();
+  for (let i = 0; i < 2500; i++) { const g = 40 + rnd() * 50; ctx.fillStyle = `rgba(${g},${g},${g - 4},0.6)`; ctx.fillRect(24 + rnd() * (N - 48), 24 + rnd() * (N - 48), 3, 3); }
+  ctx.restore();
+  // cell 2: alligator cracking: a jittered grid of polygons outlined in dark cracks
+  ctx.save(); ctx.translate(0, N);
+  ctx.strokeStyle = 'rgba(8,8,8,0.95)'; ctx.lineCap = 'round';
+  const G = 9, cell = N / G, P = [];
+  for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) P.push([i * cell + (rnd() - 0.5) * cell * 0.7, j * cell + (rnd() - 0.5) * cell * 0.7]);
+  for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) {
+    const a = P[j * (G + 1) + i], cx = a[0] - N / 2, cy = a[1] - N / 2, fade = 1 - Math.min(1, Math.hypot(cx, cy) / (N * 0.5));
+    if (fade <= 0) continue;
+    ctx.lineWidth = 1 + fade * 4;
+    if (i < G) { const b = P[j * (G + 1) + i + 1]; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo((a[0] + b[0]) / 2 + (rnd() - 0.5) * 10, (a[1] + b[1]) / 2 + (rnd() - 0.5) * 10); ctx.lineTo(...b); ctx.stroke(); }
+    if (j < G) { const b = P[(j + 1) * (G + 1) + i]; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo((a[0] + b[0]) / 2 + (rnd() - 0.5) * 10, (a[1] + b[1]) / 2 + (rnd() - 0.5) * 10); ctx.lineTo(...b); ctx.stroke(); }
+  }
+  ctx.restore();
+  // cell 3: a long tear down the asphalt with branches
+  ctx.save(); ctx.translate(N, N);
+  ctx.strokeStyle = 'rgba(6,6,6,0.95)'; ctx.lineCap = 'round';
+  const tear = (x, y, ang, len, w) => {
+    ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x, y);
+    for (let k = 0; k < len; k += 14) {
+      ang += (rnd() - 0.5) * 0.6; x += Math.cos(ang) * 14; y += Math.sin(ang) * 14; ctx.lineTo(x, y);
+      if (rnd() < 0.08 && w > 2) { ctx.stroke(); tear(x, y, ang + (rnd() < 0.5 ? 1 : -1) * (0.6 + rnd()), len * 0.3, w * 0.5); ctx.beginPath(); ctx.moveTo(x, y); }
+    }
+    ctx.stroke();
+  };
+  tear(N / 2, 10, Math.PI / 2, N * 0.95, 6);
+  ctx.restore();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  wearAtlas = t;
+  return t;
+}
+
+function wearDecals(group, terrain, quality) {
+  const flat = terrain.decals.filter(d => ['patch', 'alligator', 'tear'].includes(d.kind));
+  if (flat.length) {
+    const pos = [], uv = [], idx = [], N = 6;
+    for (const d of flat) {
+      const cellX = d.kind === 'patch' ? (d.fresh ? 0 : 0.5) : d.kind === 'alligator' ? 0 : 0.5;
+      const cellY = d.kind === 'patch' ? 0.5 : 0;
+      const base = pos.length / 3, cr = Math.cos(d.rot), sr = Math.sin(d.rot);
+      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+        const a = (i / N - 0.5) * d.w, b = (j / N - 0.5) * d.l;
+        const u = d.u + a * cr - b * sr, z = d.z + a * sr + b * cr;
+        pos.push(terrain.xAt(u, z), terrain.heightLocal(u, z) + 0.01, z);
+        uv.push(cellX + (i / N) * 0.5, cellY + (j / N) * 0.5);
+      }
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1, e = c + 1;
+        idx.push(a, c, b, b, c, e);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: wearTexture(), transparent: true, alphaTest: 0.05, depthWrite: false, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -1 }));
+    m.receiveShadow = true;
+    group.add(m);
+  }
+  const lists = { tyre: [], roadkill: [], urubu: [] };
+  for (const d of terrain.decals) if (lists[d.kind]) {
+    const x = terrain.xAt(d.u, d.z);
+    lists[d.kind].push({ x, y: terrain.heightLocal(d.u, d.z) + 0.005, z: d.z, rot: d.rot, scale: 0.85 + d.seed * 0.4 });
+  }
+  scatter(group, P.tyreShred(), lists.tyre, { shadows: false });
+  scatter(group, P.roadkill(), lists.roadkill, { shadows: false, smooth: true });
+  scatter(group, P.urubu(), lists.urubu, { shadows: quality.shadows > 1, smooth: true });
+}
+
+// Speed bumps: a strip following the hump with crisp, worn yellow/black chevrons when painted,
+// a band of fresher, rougher asphalt otherwise.
+let bumpTex = null;
+function bumpTexture() {
+  if (bumpTex) return bumpTex;
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 128;
+  const ctx = c.getContext('2d');
+  let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // top half: painted chevrons; bottom half: plain fresher asphalt
+  ctx.fillStyle = '#1c1c1d'; ctx.fillRect(0, 0, 1024, 64);
+  for (let x = -64; x < 1024 + 64; x += 64) {
+    ctx.fillStyle = '#f2c230';
+    ctx.beginPath(); ctx.moveTo(x, 64); ctx.lineTo(x + 32, 0); ctx.lineTo(x + 64, 0); ctx.lineTo(x + 32, 64); ctx.closePath(); ctx.fill();
+  }
+  for (let i = 0; i < 2600; i++) { ctx.fillStyle = `rgba(30,30,30,${0.35 + rnd() * 0.5})`; ctx.fillRect(rnd() * 1024, rnd() * 64, 1 + rnd() * 4, 1 + rnd() * 3); } // worn paint
+  ctx.fillStyle = '#2f2f31'; ctx.fillRect(0, 64, 1024, 64);
+  for (let i = 0; i < 3000; i++) { const g = 30 + rnd() * 40; ctx.fillStyle = `rgba(${g},${g},${g},0.7)`; ctx.fillRect(rnd() * 1024, 64 + rnd() * 64, 2, 2); }
+  bumpTex = new THREE.CanvasTexture(c);
+  bumpTex.colorSpace = THREE.SRGBColorSpace;
+  bumpTex.anisotropy = 8;
+  return bumpTex;
+}
+
+function bumpDecals(group, terrain) {
+  const bumps = terrain.features.filter(f => f.type === 'bump');
+  if (!bumps.length) return;
+  const NU = 20, NZ = 6, pos = [], uv = [], idx = [];
+  for (const f of bumps) {
+    const base = pos.length / 3, half = ROAD_HALF - 0.15, v0 = f.painted ? 0.5 : 0;
+    for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NU; i++) {
+      const u = -half + (i / NU) * half * 2, z = f.z + (j / NZ - 0.5) * f.w * 1.6;
+      pos.push(terrain.xAt(u, z), terrain.heightLocal(u, z) + 0.012, z);
+      uv.push(i / NU, v0 + (j / NZ) * 0.5);
+    }
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NU; i++) {
+      const a = base + j * (NU + 1) + i, b = a + 1, c = a + NU + 1, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: bumpTexture(), roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -1 }));
+  m.receiveShadow = true;
+  group.add(m);
+  // broken asphalt chunks around the bigger potholes
+  const chunks = [];
+  let seed = 5; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (const f of terrain.features) {
+    if (f.type !== 'pothole' || f.minor || f.r < 0.7) continue;
+    for (let k = 0, n = 4 + Math.floor(f.r * 5); k < n; k++) {
+      const a = rnd() * Math.PI * 2, d = f.r * (1.0 + rnd() * 0.5), u = f.u + Math.cos(a) * d, z = f.z + Math.sin(a) * d;
+      if (Math.abs(u) > ROAD_HALF) continue;
+      const x = terrain.xAt(u, z);
+      chunks.push({ x, y: terrain.heightLocal(u, z), z, rot: rnd() * 6.28, scale: 0.5 + rnd() * 1.1 });
+    }
+  }
+  const chunk = new THREE.Group();
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.07, 0), new THREE.MeshStandardMaterial({ color: 0x2a2a2b, roughness: 0.95, flatShading: true }));
+  rock.scale.set(1.4, 0.45, 1); rock.position.y = 0.01; chunk.add(rock);
+  scatter(group, chunk, chunks, { shadows: false });
+}
+

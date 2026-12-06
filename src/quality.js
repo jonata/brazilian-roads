@@ -1,6 +1,6 @@
 // Graphics presets and auto-detection. Tuned so cheap phones stay above 30 fps.
 export const PRESETS = {
-  low: { name: 'low', surfaceMaps: false, pixelRatio: 0.75, shadows: 0, shadowSize: 0, bloom: false, gtao: false, grade: false, smaa: false, motionBlur: false, grass: 0, roadStep: 0.7, roadDz: 0.9, sceneryDensity: 26, particles: 400, aiCount: 3, antialias: false, far: 260, rainDrops: 1200 },
+  low: { name: 'low', surfaceMaps: false, pixelRatio: 0.75, shadows: 0, shadowSize: 0, bloom: false, gtao: false, grade: false, smaa: false, motionBlur: false, grass: 0, roadStep: 0.7, roadDz: 0.9, sceneryDensity: 26, particles: 400, aiCount: 3, antialias: true, far: 260, rainDrops: 1200 },
   medium: { name: 'medium', surfaceMaps: true, pixelRatio: 1, shadows: 1, shadowSize: 1024, bloom: false, gtao: false, grade: true, smaa: false, motionBlur: false, grass: 0, roadStep: 0.5, roadDz: 0.6, sceneryDensity: 18, particles: 900, aiCount: 4, antialias: false, far: 380, rainDrops: 2500 },
   high: { name: 'high', surfaceMaps: true, pixelRatio: 1.5, shadows: 2, shadowSize: 2048, bloom: true, gtao: false, grade: true, smaa: true, motionBlur: true, grass: 1, roadStep: 0.35, roadDz: 0.5, sceneryDensity: 13, particles: 1600, aiCount: 4, antialias: true, far: 520, rainDrops: 5000 },
   ultra: { name: 'ultra', surfaceMaps: true, pixelRatio: 2, shadows: 3, shadowSize: 4096, bloom: true, gtao: true, grade: true, smaa: true, motionBlur: true, grass: 2, roadStep: 0.3, roadDz: 0.4, sceneryDensity: 10, particles: 2500, aiCount: 5, antialias: true, far: 700, rainDrops: 8000 },

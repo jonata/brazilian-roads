@@ -44,8 +44,49 @@ export function planLayout(terrain, route, rnd) {
     }
     z += step * (0.6 + rnd() * 0.8);
   }
+  roadWear(terrain, route, rnd, blocked);
   // roadside life that doesn't block: extra sellers/ETs at the shoulders
   return spawns;
+}
+
+// The background state of a Brazilian road, on top of the scripted hazards: clusters of small
+// potholes, bulges and sunken stretches (all felt through the suspension), plus surface-only wear
+// for the track builder to draw: patches, crack fields and long tears, shredded truck tyres and
+// roadkill with urubus waiting. `route.wear` scales it (Dutra ~0.8 .. BR-319 1.8).
+function roadWear(terrain, route, rnd, blocked) {
+  const wear = route.wear ?? 1;
+  if (wear <= 0) return;
+  const lane = () => (rnd() < 0.5 ? -1 : 1) * LANE_OFFSET + (rnd() - 0.5) * 2.6;
+  const free = z => !blocked(z) && !terrain.segmentAt(z);
+  for (let z = 30; z < terrain.length - 25; z += (7 + rnd() * 12) / wear) {
+    if (!free(z)) continue;
+    const r = rnd();
+    if (r < 0.34) {
+      // a family of small potholes (panelinhas)
+      const u0 = lane(), n = 1 + Math.floor(rnd() * 3 * wear);
+      for (let k = 0; k < n; k++) {
+        const rr = 0.25 + rnd() * 0.35, u = Math.max(-ROAD_HALF + rr, Math.min(ROAD_HALF - rr, u0 + (rnd() - 0.5) * 1.6));
+        terrain.addFeature({ type: 'pothole', kind: 'wear', minor: true, z: z + (rnd() - 0.5) * 2.5, u, r: rr, depth: 0.04 + rnd() * 0.05 });
+      }
+    } else if (r < 0.46) {
+      terrain.addFeature({ type: 'bulge', minor: true, z, u: lane(), r: 0.7 + rnd() * 0.9, h: 0.05 + rnd() * 0.07 * wear });
+    } else if (r < 0.52) {
+      terrain.addFeature({ type: 'dip', minor: true, z, w: 2 + rnd() * 3, depth: 0.05 + rnd() * 0.06 * wear });
+    } else if (r < 0.76) {
+      terrain.decals.push({ kind: 'patch', z, u: lane() * 0.9, w: 0.8 + rnd() * 1.8, l: 1 + rnd() * 3, rot: (rnd() - 0.5) * 0.5, fresh: rnd() < 0.4, seed: rnd() });
+    } else if (r < 0.9) {
+      terrain.decals.push({ kind: rnd() < 0.55 ? 'alligator' : 'tear', z, u: lane() * 0.8, w: 1.5 + rnd() * 2.5, l: 2 + rnd() * 5, rot: (rnd() - 0.5) * 0.6, seed: rnd() });
+    } else {
+      terrain.decals.push({ kind: 'tyre', z, u: (rnd() - 0.5) * ROAD_HALF * 1.8, rot: rnd() * 6.28, seed: rnd() });
+    }
+  }
+  // roadkill every few hundred metres, with urubus on the shoulder
+  for (let z = 120 + rnd() * 100; z < terrain.length - 60; z += (180 + rnd() * 200) / wear) {
+    if (!free(z)) continue;
+    const side = rnd() < 0.5 ? -1 : 1;
+    terrain.decals.push({ kind: 'roadkill', z, u: side * (ROAD_HALF - 1 - rnd() * 2), rot: rnd() * 6.28, seed: rnd() });
+    for (let k = 0, n = 1 + Math.floor(rnd() * 3); k < n; k++) terrain.decals.push({ kind: 'urubu', z: z + (rnd() - 0.5) * 4, u: side * (ROAD_HALF + 0.6 + rnd() * 1.5), rot: rnd() * 6.28, seed: rnd() });
+  }
 }
 
 function addPothole(terrain, type, z, u, rnd, scale, spawns) {
@@ -67,9 +108,9 @@ function placeOne(terrain, type, z, rnd, scale, spawns, lanePos) {
   }
   switch (type) {
     case 'lombada': {
-      const f = { type: 'bump', z, w: 1.1 * Math.min(scale, 1.6), h: 0.12 * Math.min(scale, 1.8), painted: rnd() < 0.35 };
+      const f = { type: 'bump', z, w: 1.1 * Math.min(scale, 1.6), h: 0.12 * Math.min(scale, 1.8), painted: rnd() < 0.8 };
       terrain.addFeature(f);
-      spawns.push({ type, z, feature: f, warn: rnd() < 0.3 });
+      spawns.push({ type, z, feature: f, warn: rnd() < 0.6 });
       break;
     }
     case 'tartarugas': spawns.push({ type, z }); break;

@@ -7,11 +7,11 @@ const bakedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness:
 // vegetation: keeps its authored normals (soft crowns) and is visible from both sides (fronds)
 const smoothMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
 
-export function bakeGroup(group) {
+export function bakeGroup(group, filter = null) {
   group.updateMatrixWorld(true);
   const geos = [];
   group.traverse(o => {
-    if (!o.isMesh || !o.visible) return;
+    if (!o.isMesh || !o.visible || (filter && !filter(o))) return;
     let g = o.geometry.clone();
     if (g.index) g = g.toNonIndexed();
     g.applyMatrix4(o.matrixWorld);
@@ -48,4 +48,146 @@ export function scatter(scene, group, transforms, { shadows = true, smooth = fal
   mesh.computeBoundingSphere();
   scene.add(mesh);
   return mesh;
+}
+
+// Textured GLB prop scattered along the road: one InstancedMesh per part and 200 m chunk (the
+// pipeline merges parts per material, so a model is a handful of draw calls per chunk).
+// The model is normalised first: base on the ground, centred, scaled to `height` metres (or
+// `length` metres along its longest side). Cut-out foliage gets alpha testing instead of blending.
+export function scatterGLB(parent, model, transforms, { height = null, length = null, shadows = true, yaw = 0, pitch = 0, far = null, lods = null } = {}) {
+  if (!model || !transforms.length) return [];
+  // with `far` (the simplified copy) every chunk gets both versions; `lods` collects them for
+  // updateLods() to switch by camera distance
+  if (far && lods) {
+    const chunks = new Map();
+    const near = scatterGLB(parent, model, transforms, { height, length, shadows, yaw, pitch });
+    const farM = scatterGLB(parent, far, transforms, { height, length, shadows: false, yaw, pitch });
+    for (const [m, isFar] of [...near.map(m => [m, false]), ...farM.map(m => [m, true])]) {
+      const key = m.userData.chunk;
+      if (!chunks.has(key)) chunks.set(key, { center: m.userData.center, near: [], far: [] });
+      chunks.get(key)[isFar ? 'far' : 'near'].push(m);
+      m.visible = !isFar;
+    }
+    lods.push(...chunks.values());
+    return near.concat(farM);
+  }
+  // `pitch` tips the model over (a tyre lying flat): measured with the tilt applied
+  const rx0 = model.rotation.x;
+  model.rotation.x = rx0 + pitch;
+  model.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(model);
+  const size = bb.getSize(new THREE.Vector3()), center = bb.getCenter(new THREE.Vector3());
+  const k = height ? height / size.y : length ? length / Math.max(size.x, size.z) : 1;
+  const norm = new THREE.Matrix4().makeRotationY(yaw)
+    .multiply(new THREE.Matrix4().makeScale(k, k, k))
+    .multiply(new THREE.Matrix4().makeTranslation(-center.x, -bb.min.y, -center.z));
+  const meshes = [];
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  model.traverse(o => {
+    if (!o.isMesh) return;
+    const local = norm.clone().multiply(o.matrixWorld);
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const mt of mats) {
+      if (mt.transparent && mt.map) { mt.transparent = false; mt.alphaTest = 0.45; mt.depthWrite = true; mt.side = THREE.DoubleSide; }
+    }
+    // one InstancedMesh per 150 m of road so chunks behind the camera or in the fog are culled
+    const chunks = new Map();
+    for (const t of transforms) { const c = Math.floor(t.z / 150); if (!chunks.has(c)) chunks.set(c, []); chunks.get(c).push(t); }
+    for (const [key, list] of chunks) {
+      const inst = new THREE.InstancedMesh(o.geometry, o.material, list.length);
+      list.forEach((t, i) => {
+        p.set(t.x, t.y, t.z);
+        q.setFromAxisAngle(up, t.rot || 0);
+        s.setScalar(t.scale || 1);
+        inst.setMatrixAt(i, m.compose(p, q, s).multiply(local));
+      });
+      inst.castShadow = shadows;
+      inst.receiveShadow = true;
+      inst.computeBoundingSphere();
+      inst.userData.chunk = key;
+      inst.userData.center = list.reduce((a, t) => a.set(a.x + t.x / list.length, 0, a.z + t.z / list.length), new THREE.Vector3());
+      parent.add(inst);
+      meshes.push(inst);
+    }
+  });
+  model.rotation.x = rx0;
+  model.updateMatrixWorld(true);
+  return meshes;
+}
+
+// Near chunks show the full models (and cast shadows), far ones the simplified copies.
+export function updateLods(lods, camPos, dist) {
+  const d2 = dist * dist;
+  for (const c of lods) {
+    const near = (c.center.x - camPos.x) ** 2 + (c.center.z - camPos.z) ** 2 < d2;
+    for (const m of c.near) m.visible = near;
+    for (const m of c.far) m.visible = !near;
+  }
+}
+
+// One draw call for the plain parts of a static prop (signs, stalls, booths): untextured,
+// non-glowing meshes are merged into one vertex-coloured mesh; textured or glowing parts (sign
+// faces, lamps) stay as they are. Call before the prop is placed.
+export function mergePlain(group) {
+  const plain = m => !m.isSkinnedMesh && !m.isInstancedMesh && m.material?.isMeshStandardMaterial && !m.material.map && !m.material.transparent && !(m.material.emissiveIntensity > 0.5);
+  const parts = [];
+  group.traverse(o => { if (o.isMesh && plain(o)) parts.push(o); });
+  if (parts.length < 2) return group;
+  const geo = bakeGroup(group, plain);
+  for (const o of parts) o.parent.remove(o);
+  const m = new THREE.Mesh(geo, bakedMat);
+  m.castShadow = true; m.receiveShadow = true;
+  group.add(m);
+  return group;
+}
+
+
+// Fold the small instanced meshes of a built track (a sign variant placed twice, three bunting
+// colours, a kiosk...) into static merged meshes: one per material, shadow flag and `chunk` metres
+// of road. Each of those meshes was a draw call of its own however few vertices it had; merged
+// they still cull by chunk. Meshes switched by updateLods() and large ones stay instanced.
+export function consolidate(group, { chunk = 600, maxVerts = 6000 } = {}) {
+  const lodMeshes = new Set((group.userData.lods || []).flatMap(c => [...c.near, ...c.far]));
+  group.updateMatrixWorld(true);
+  const toGroup = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const buckets = new Map(), done = [];
+  const m = new THREE.Matrix4(), w = new THREE.Matrix4();
+  for (const o of [...group.children]) {
+    if (!o.isInstancedMesh || lodMeshes.has(o) || o.instanceColor || o.morphTargetInfluences || Array.isArray(o.material)) continue;
+    if (o.geometry.attributes.position.count * o.count > maxVerts) continue;
+    const base = floatCopy(o.geometry);
+    const sig = Object.keys(base.attributes).sort().join(',');
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, m);
+      w.multiplyMatrices(toGroup, o.matrixWorld).multiply(m);
+      const g = base.clone().applyMatrix4(w);
+      g.computeBoundingBox();
+      const c = Math.floor((g.boundingBox.min.z + g.boundingBox.max.z) / 2 / chunk);
+      const key = `${o.material.uuid}|${o.castShadow}|${sig}|${c}`;
+      if (!buckets.has(key)) buckets.set(key, { material: o.material, cast: o.castShadow, receive: o.receiveShadow, order: o.renderOrder, geos: [] });
+      buckets.get(key).geos.push(g);
+    }
+    done.push(o);
+  }
+  for (const o of done) group.remove(o);
+  for (const b of buckets.values()) {
+    const mesh = new THREE.Mesh(mergeGeometries(b.geos, false), b.material);
+    mesh.castShadow = b.cast; mesh.receiveShadow = b.receive; mesh.renderOrder = b.order;
+    mesh.geometry.computeBoundingSphere();
+    group.add(mesh);
+  }
+  return { removed: done.length, added: buckets.size };
+}
+
+// Non-indexed float copy of a geometry: quantised (normalised integer) attributes would clamp
+// once moved to world coordinates.
+function floatCopy(geo) {
+  const src = geo.index ? geo.toNonIndexed() : geo;
+  const out = new THREE.BufferGeometry();
+  for (const [k, a] of Object.entries(src.attributes)) {
+    const n = a.count, s = a.itemSize, arr = new Float32Array(n * s);
+    for (let i = 0; i < n; i++) for (let j = 0; j < s; j++) arr[i * s + j] = a.getComponent(i, j);
+    out.setAttribute(k, new THREE.BufferAttribute(arr, s));
+  }
+  return out;
 }

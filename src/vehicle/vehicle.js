@@ -138,7 +138,7 @@ export class Vehicle {
       const loc = t.toLocal(cp.x, cp.z);
       const f = t.featureAt(loc.u, loc.z, 0.6);
       let cat = 'pothole';
-      if (f?.type === 'bump') cat = 'bump';
+      if (f?.type === 'bump' || f?.type === 'bulge' || f?.type === 'dip') cat = 'bump';
       else if (f?.kind === 'cratera' || f?.kind === 'pothole_picnic' || (f && f.r > 1.8)) cat = 'cratera';
       else if (!f) {
         const seg = t.segmentAt(loc.z);
@@ -223,6 +223,11 @@ export class Vehicle {
         if (sp > 4 && Math.random() < dt * 12) game.particles.emit('dust', this.wheelWorld(2 + (Math.random() < 0.5 ? 0 : 1)), 2, { up: 1 });
       }
     }
+    // unpaved routes: a dust trail behind every car, thicker with speed
+    if (!seg && game.route?.surface === 'dirt' && onRoad) {
+      grip *= 0.88;
+      if (sp > 3 && Math.random() < dt * (8 + sp * 0.8)) game.particles.emit('dust', this.wheelWorld(2 + (Math.random() < 0.5 ? 0 : 1)), 2, { up: 1 + sp * 0.04, spread: 1.2 });
+    }
     if (!seg || seg.type !== 'flood') this.inWater = false;
     if (!onRoad) { grip *= 0.85; if (sp > 6 && Math.random() < dt * 6) game.particles.emit('dust', this.wheelWorld(2), 1); }
     this.phys.surfaceGrip = grip * (game.env?.grip ?? 1);
@@ -246,6 +251,8 @@ export class Vehicle {
         game.audio?.scrape(this.isPlayer);
       }
     }
+    // paint wear follows the damage (in steps, materials are not touched every frame)
+    if (Math.abs(this.damage - (this.wornAt ?? 0)) > 2) { this.wornAt = this.damage; this.model.setWear?.(this.damage / 100); }
     // damage smoke
     if (this.damage > 35 && !this.def.legendary) {
       this.smokeT -= dt;

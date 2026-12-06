@@ -84,7 +84,8 @@ export class Post {
     this.time = time;
     if (!this.enabled) return;
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType });
+    // without SMAA (medium), the scene pass itself is multisampled: hills and signs lose their stairs
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: quality.smaa ? 0 : 4 });
     rt.depthTexture = new THREE.DepthTexture(size.x, size.y);
     const composer = (this.composer = new EffectComposer(renderer, rt));
     composer.renderTarget2.depthTexture = new THREE.DepthTexture(size.x, size.y); // a clone would share rt's

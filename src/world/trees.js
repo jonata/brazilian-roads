@@ -180,7 +180,7 @@ export function naturalTree(kind, variant = 0) {
     // round: a mango / jaqueira style shade tree
     const h = 2.2 + rand() * 0.8;
     g.add(mesh(trunk(rand, h + 0.6, 0.28, 0.17, 0x6e4b31, 3, 0.06)));
-    g.add(mesh(crown(rand, new THREE.Vector3(0, h + 1.5, 0), 2.3, 1.5, 2.3, 11, 1.0, [0x2f6d26, 0x4c8e35, 0x24501c], 3)));
+    g.add(mesh(crown(rand, new THREE.Vector3(0, h + 1.5, 0), 2.3, 1.5, 2.3, 11, 1.0, [0x2f6d26, 0x4c8e35, 0x24501c], 2)));
   }
   return g;
 }

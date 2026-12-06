@@ -1,5 +1,6 @@
-// NPC characters. Two backends behind one interface ({ root, play(name), update(dt) }):
-//  - Mixamo GLBs listed in assets/manifest.json (shared clips on one rig, tinted per variant)
+// NPC characters. Two backends behind one interface ({ root, head, extras, play(name), update(dt) }):
+//  - skinned GLBs listed in assets/manifest.json (Quaternius base bodies + the Universal Animation
+//    Library, or Mixamo): shared clips on one rig, clothes painted per character in the shader
 //  - a procedural jointed figure with hand-keyed poses, used when no GLBs are present.
 import * as THREE from 'three';
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -12,19 +13,27 @@ const PANTS = [0x1d3557, 0x333333, 0x6b4a2b, 0x2b4a2b, 0x4a4a6a, 0x8a6d3b];
 const pick = (arr, r) => arr[Math.floor(r() * arr.length) % arr.length];
 
 // Mixamo library, filled by loadCharacterLibrary() when a manifest exists.
-const lib = { bases: [], clips: new Map() };
+const lib = { bases: [], clips: new Map(), hair: new Map() };
 
 export async function loadCharacterLibrary(manifest, loader) {
   if (!manifest?.characters?.length) return false;
   try {
     for (const c of manifest.characters) {
       const gltf = await loader.loadAsync(c.file);
+      gltf.scene.userData.female = /female|woman/i.test(c.file);
       lib.bases.push(gltf.scene);
+    }
+    // hairstyles (static meshes modelled around the rest-pose head), attached to the head bone
+    for (const [name, e] of Object.entries(manifest.props || {})) {
+      if (!name.startsWith('hair_')) continue;
+      const gltf = await loader.loadAsync(import.meta.env.BASE_URL + e.file).catch(() => null);
+      if (gltf) lib.hair.set(name.slice(5), gltf.scene);
     }
     for (const a of manifest.animations || []) {
       const gltf = await loader.loadAsync(a.file);
-      const clip = gltf.animations[0];
-      if (clip) { clip.name = a.name; lib.clips.set(a.name, clip); }
+      // a library file carries many named clips: register them all by their own names
+      if (gltf.animations.length > 1) for (const clip of gltf.animations) lib.clips.set(clip.name, clip);
+      else if (gltf.animations[0]) { const clip = gltf.animations[0]; clip.name = a.name; lib.clips.set(a.name, clip); }
     }
     return lib.bases.length > 0;
   } catch (e) {
@@ -35,29 +44,134 @@ export async function loadCharacterLibrary(manifest, loader) {
 }
 
 // Clip names we look for, in order, per behaviour.
+// (Mixamo-style names first, then the Universal Animation Library's)
 const CLIP_ALIASES = {
-  idle: ['idle'], walk: ['walk', 'walking'], drunk: ['drunk_walk', 'drunk', 'drunk_idle'],
-  wave: ['wave', 'waving'], offer: ['offer', 'offering', 'wave'], dance: ['dance', 'dancing', 'samba'],
-  juggle: ['juggle', 'juggling', 'dance'], signal: ['signal', 'stop', 'wave'], dodge: ['dodge', 'jump', 'jumping'],
-  sit: ['sit', 'sitting', 'idle'], cheer: ['cheer', 'cheering', 'wave'],
+  idle: ['idle', 'Idle_Loop'], walk: ['walk', 'walking', 'Walk_Loop'], drunk: ['drunk_walk', 'drunk', 'drunk_idle', 'Walk_Formal_Loop'],
+  wave: ['wave', 'waving', 'Idle_Talking_Loop'], offer: ['offer', 'offering', 'wave', 'Idle_Talking_Loop'], dance: ['dance', 'dancing', 'samba', 'Dance_Loop'],
+  juggle: ['juggle', 'juggling', 'Spell_Simple_Idle_Loop', 'dance'], signal: ['signal', 'stop', 'wave', 'Idle_Talking_Loop'],
+  dodge: ['dodge', 'jump', 'jumping', 'Jump_Start'], sit: ['sit', 'sitting', 'Sitting_Idle_Loop', 'idle'],
+  cheer: ['cheer', 'cheering', 'Jump_Loop', 'wave'], drive: ['drive', 'Driving_Loop', 'sit'],
 };
 
+// Clothes for the base bodies, painted in the shader from the bind pose (feet 0 .. head 1, and
+// side distance as a fraction of height): a regata or T-shirt, bermuda shorts or long trousers,
+// trainers or sandals. One material per character, so each gets its own colours.
+const OUTFIT = { regata: 0.135, tshirt: 0.2, jacket: 0.6 };
+function dress(mesh, { shirt, pants, shoe = 0x2b2b2b, sleeves = 'regata', long = false }) {
+  const g = mesh.geometry;
+  g.computeBoundingBox();
+  const bb = g.boundingBox, H = bb.max.y - bb.min.y, cx = (bb.max.x + bb.min.x) / 2;
+  // the torso's depth centre, from the vertices at chest height (the bounding box holds the arms)
+  const pos = g.attributes.position;
+  let zs = 0, zn = 0;
+  for (let i = 0; i < pos.count; i++) { const h = (pos.getY(i) - bb.min.y) / H; if (h > 0.6 && h < 0.75 && Math.abs(pos.getX(i) - cx) < H * 0.1) { zs += pos.getZ(i); zn++; } }
+  const cz = zn ? zs / zn : (bb.max.z + bb.min.z) / 2;
+  const m = mesh.material = mesh.material.clone();
+  const u = { uShirt: { value: new THREE.Color(shirt) }, uPants: { value: new THREE.Color(pants) }, uShoe: { value: new THREE.Color(shoe) }, uBody: { value: new THREE.Vector4(bb.min.y, H, cx, OUTFIT[sleeves] || OUTFIT.regata) }, uCz: { value: cz }, uLong: { value: long ? 1 : 0 } };
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, u);
+    // a shirt hangs from the shoulders: over the torso the normals turn toward a plain cylinder and
+    // the chest is pressed a little flatter, so sculpted muscles don't read through the cloth
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBind; uniform vec4 uBody; uniform float uCz; float gDrape, gPress; vec3 gRad;')
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        {
+          float hV = (position.y - uBody.x) / uBody.y, sideV = abs(position.x - uBody.z) / uBody.y;
+          gDrape = smoothstep(0.52, 0.56, hV) * (1.0 - smoothstep(0.76, 0.80, hV)) * (1.0 - smoothstep(0.09, 0.12, sideV));
+          gPress = gDrape * smoothstep(0.60, 0.64, hV);
+          gRad = normalize(vec3(position.x - uBody.z, 0.0, (position.z - uCz) * 1.6) + vec3(0.0, 0.0001, 0.0));
+          objectNormal = normalize(mix(objectNormal, gRad, 0.75 * gDrape));
+        }`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vBind = position;
+        transformed.z = mix(transformed.z, uCz + (transformed.z - uCz) * 0.88, gPress);
+        transformed += gRad * uBody.y * 0.006 * gPress;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBind; uniform vec3 uShirt, uPants, uShoe; uniform vec4 uBody; uniform float uLong; float gCloth;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float h = (vBind.y - uBody.x) / uBody.y, side = abs(vBind.x - uBody.z) / uBody.y;
+        float shirtM = smoothstep(0.515, 0.525, h) * (1.0 - smoothstep(0.805, 0.815, h)) * (1.0 - smoothstep(uBody.w - 0.006, uBody.w + 0.004, side));
+        float low = mix(0.30, 0.035, uLong);
+        float pantsM = smoothstep(low - 0.005, low + 0.005, h) * (1.0 - smoothstep(0.528, 0.536, h)) * (1.0 - smoothstep(0.155, 0.165, side));
+        float shoeM = 1.0 - smoothstep(0.05, 0.058, h);
+        float soleM = 1.0 - smoothstep(0.008, 0.014, h);
+        float luma = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+        vec3 cloth = mix(uPants, uShirt, step(0.5, shirtM));
+        gCloth = max(shirtM, pantsM);
+        diffuseColor.rgb = mix(diffuseColor.rgb, cloth * (0.75 + 0.5 * luma), gCloth);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uShoe * (0.8 + 0.3 * luma), shoeM);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.76, 0.72), soleM); // trainer soles
+        gCloth = max(gCloth, shoeM);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.92, gCloth);');
+  };
+  m.customProgramCacheKey = () => 'dressed';
+}
+
 class SkinnedCharacter {
-  constructor(base, rand) {
-    this.root = skeletonClone(base);
-    const shirt = new THREE.Color(pick(SHIRT, rand));
-    this.root.traverse(o => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.material = o.material.clone();
-        // tint clothing-ish materials for variety without new textures
-        if (!/skin|body|head|eye|hair/i.test(o.material.name)) o.material.color.lerp(shirt, 0.55);
-      }
+  constructor(base, rand, outfit = {}) {
+    // the clone is normalised to a real height inside a wrapper, so callers can still scale root
+    this.body = skeletonClone(base);
+    this.body.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(this.body), k = 1.72 / (bb.max.y - bb.min.y || 1);
+    this.body.scale.multiplyScalar(k);
+    this.body.position.y = -bb.min.y * k;
+    this.root = new THREE.Group();
+    this.root.add(this.body);
+    const shirt = outfit.shirt ?? pick(SHIRT, rand);
+    // bottoms always contrast with the top (a matching pair read as a leotard)
+    let pants = outfit.pants ?? pick(PANTS, rand);
+    if (outfit.pants === undefined && new THREE.Color(pants).getHSL({}).l > 0.25 === new THREE.Color(shirt).getHSL({}).l > 0.45) pants = pick([0x1d3557, 0x2b2b2b, 0x3b3b5a], rand);
+    const look = { shirt, pants, shoe: outfit.shoe ?? pick([0x2b2b2b, 0x1d3557, 0x6b4a2b, 0x8c1c13], rand), sleeves: outfit.sleeves ?? (rand() < 0.3 ? 'regata' : 'tshirt'), long: outfit.long ?? rand() < 0.35 };
+    this.body.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.frustumCulled = false; // skinned bounds don't follow the pose
+      if (o.isSkinnedMesh && o.geometry.attributes.position.count > 3000) dress(o, look); else o.material = o.material.clone();
     });
-    this.mixer = new THREE.AnimationMixer(this.root);
+    // head: a holder on the head bone in metres (the bone itself carries the model's scale)
+    const bone = this.body.getObjectByName('Head') || this.body.getObjectByName('head') || this.body.getObjectByName('mixamorigHead');
+    this.head = new THREE.Group();
+    if (bone) {
+      bone.updateMatrixWorld(true);
+      const ws = new THREE.Vector3(); bone.getWorldScale(ws);
+      this.head.scale.setScalar(k / (ws.y || 1));
+      this.head.position.y = 0.08 / (ws.y || 1) * k;
+      bone.add(this.head);
+    } else this.root.add(this.head);
+    // right hand: carried things go here (in metres, like the head holder)
+    const hb = this.body.getObjectByName('hand_r') || this.body.getObjectByName('mixamorigRightHand');
+    if (hb) {
+      const ws = new THREE.Vector3(); hb.getWorldScale(ws);
+      this.hand = new THREE.Group();
+      this.hand.scale.setScalar(k / (ws.y || 1));
+      hb.add(this.hand);
+    }
+    if (bone && lib.hair.size) this.addHair(bone, base.userData.female, rand, outfit.hat);
+    this.mixer = new THREE.AnimationMixer(this.body);
     this.current = null;
     this.extras = new THREE.Group();
     this.root.add(this.extras);
+  }
+
+  // A hairstyle (and maybe a beard) in a random natural colour, carried by the head bone: the
+  // meshes are in body space around the rest-pose head, so they get the inverse of that pose.
+  addHair(bone, female, rand, hat) {
+    const pickFrom = female ? ['long', 'buns', 'buzzedfemale'] : (hat ? ['buzzed'] : ['simpleparted', 'buzzed', 'long', 'buzzed']);
+    const styles = [pickFrom[Math.floor(rand() * pickFrom.length)]];
+    if (!female && rand() < 0.35) styles.push('beard');
+    if (!female) styles.push('eyebrows_regular');
+    const color = new THREE.Color(pick([0x1b120c, 0x2a1a10, 0x3b2616, 0x5a3c22, 0x8a6a3a, 0x9a9a9a], rand));
+    this.body.updateMatrixWorld(true);
+    const toHead = bone.matrixWorld.clone().invert().multiply(this.body.matrixWorld);
+    for (const st of styles) {
+      const src = lib.hair.get(st);
+      if (!src) continue;
+      const h = src.clone(true);
+      h.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.copy(color); o.castShadow = true; o.frustumCulled = false; } });
+      h.matrixAutoUpdate = false;
+      h.matrix.copy(toHead);
+      bone.add(h);
+    }
   }
   play(name) {
     if (this.name === name) return;
@@ -66,9 +180,11 @@ class SkinnedCharacter {
     for (const a of CLIP_ALIASES[name] || [name]) if ((clip = lib.clips.get(a))) break;
     if (!clip) return;
     const action = this.mixer.clipAction(clip);
-    action.reset().fadeIn(0.2).play();
+    action.reset().play();
+    // the first clip starts at full weight (a parked rider is updated once, a fade would leave
+    // it in the rest pose); later ones cross-fade
+    if (this.current && this.current !== action) { action.fadeIn(0.2); this.current.fadeOut(0.2); }
     if (name === 'dodge') { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
-    if (this.current && this.current !== action) this.current.fadeOut(0.2);
     this.current = action;
   }
   update(dt) { this.mixer.update(dt); }
@@ -198,8 +314,15 @@ class ProceduralCharacter {
 // role: seller | performer | drunk | police | picnic | worker | reveler
 export function createCharacter(role, rand, opts = {}) {
   let c;
-  if (lib.bases.length) c = new SkinnedCharacter(pick(lib.bases, rand), rand);
-  else {
+  if (lib.bases.length) {
+    const outfit = role === 'police' ? { shirt: 0x5d6f86, pants: 0x1b2a4a, shoe: 0x111111, sleeves: 'tshirt', long: true }
+      : role === 'worker' ? { shirt: 0xff7a1a, pants: 0x2b3f63, sleeves: 'tshirt', long: true }
+      : role === 'reveler' ? { shirt: pick([0xffd23f, 0x1f8a4c, 0xe63946], rand), sleeves: 'regata' }
+      : role === 'rider' ? { shirt: pick([0x1a1a1a, 0x3b2a1e, 0x2b3f63], rand), pants: 0x2b3f63, sleeves: 'jacket', long: true } : {};
+    const hat = role === 'police' ? 'police' : role === 'worker' ? 'cap' : role === 'seller' ? (rand() < 0.6 ? 'cap' : 'straw') : role === 'rider' ? null : rand() < 0.35 ? (rand() < 0.5 ? 'cap' : 'straw') : null;
+    c = new SkinnedCharacter(pick(lib.bases, rand), rand, { ...outfit, hat });
+    if (hat) c.head.add(hatMesh(hat, rand));
+  } else {
     const o = {};
     if (role === 'police') Object.assign(o, { shirt: 0x1b2a4a, pants: 0x1b2a4a, hat: 'police', belly: rand() < 0.5 });
     if (role === 'worker') Object.assign(o, { shirt: 0xff7a1a, hat: 'cap', hatColor: 0xffd200 });
@@ -218,22 +341,65 @@ function addAccessory(c, role, rand, opts) {
     if (product === 'water') { item = box(0.45, 0.35, 0.3, 0xe8463a); const lid = box(0.47, 0.06, 0.32, 0xffffff); lid.position.y = 0.2; item.add(lid); }
     else if (product === 'biscoito') { item = new THREE.Group(); for (let i = 0; i < 5; i++) { const b = box(0.12, 0.25, 0.06, i % 2 ? 0x2f6fb5 : 0xf2f2f2); b.position.set(-0.24 + i * 0.12, 0, 0); item.add(b); } }
     else { item = new THREE.Group(); for (let i = 0; i < 6; i++) { const w = box(0.03, 0.4, 0.03, [0xffffff, 0x111111, 0xff3366][i % 3]); w.position.set(-0.15 + i * 0.06, 0, 0); item.add(w); } }
-    item.position.set(0.3, 1.25, 0.3);
-    ex.add(item);
+    if (c.hand) { item.scale.setScalar(0.8); item.position.set(0, -0.18, 0.06); c.hand.add(item); }
+    else { item.position.set(0.3, 1.25, 0.3); ex.add(item); }
     ex.userData.product = product;
   } else if (role === 'performer' && opts.kind !== 'dancer') {
     ex.userData.balls = [];
     for (let i = 0; i < 3; i++) { const b = sphere(0.07, [0xff3355, 0xffdd22, 0x22ccff][i], 6); ex.add(b); ex.userData.balls.push(b); }
   } else if (role === 'drunk') {
     const bottle = cyl(0.035, 0.045, 0.25, 0x3c7a3c, 6, { roughness: 0.2 });
-    bottle.position.set(0.42, 1.55, 0.15);
-    ex.add(bottle);
-  } else if (role === 'police' || role === 'worker') {
+    if (c.hand) { bottle.position.set(0, -0.08, 0.04); c.hand.add(bottle); }
+    else { bottle.position.set(0.42, 1.55, 0.15); ex.add(bottle); }
+  } else if (role === 'police') {
+    // the traffic baton: a short glowing orange tube on a black grip
+    const baton = new THREE.Group();
+    const grip = cyl(0.022, 0.022, 0.12, 0x111111, 8); grip.position.y = 0.06; baton.add(grip);
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.3, 10), new THREE.MeshStandardMaterial({ color: 0xff7a1a, emissive: 0xff5a00, emissiveIntensity: 1.2, roughness: 0.3 }));
+    tube.position.y = 0.27; baton.add(tube);
+    if (c.hand) { baton.position.set(0, -0.04, 0.03); c.hand.add(baton); }
+    else { ex.add(baton); baton.position.set(0.55, 1.4, 0.1); }
+    ex.userData.paddle = tube;
+  } else if (role === 'worker') {
     const paddle = new THREE.Group();
     const stick = cyl(0.02, 0.02, 0.5, 0x333333, 5); stick.position.y = 0.25; paddle.add(stick);
-    const disc = cyl(0.22, 0.22, 0.03, role === 'worker' ? 0xd62828 : 0xff6a13, 12); disc.rotation.x = Math.PI / 2; disc.position.y = 0.6; paddle.add(disc);
-    ex.add(paddle);
-    paddle.position.set(0.55, 1.5, 0.1);
+    const disc = cyl(0.22, 0.22, 0.03, 0xd62828, 12); disc.rotation.x = Math.PI / 2; disc.position.y = 0.6; paddle.add(disc);
+    if (c.hand) { paddle.position.set(0, -0.05, 0.03); c.hand.add(paddle); }
+    else { ex.add(paddle); paddle.position.set(0.55, 1.5, 0.1); }
     ex.userData.paddle = disc;
   }
 }
+
+// Hats for the skinned bodies (the procedural figure builds its own): on the head holder, metres.
+function hatMesh(kind, rand) {
+  const g = new THREE.Group();
+  // crowns are domes wide enough to sit down over the skull (and the hair), not discs on top of it
+  const dome = (r, color, sy = 0.8) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
+    m.scale.set(1, sy, 1.1);
+    return m;
+  };
+  const visor = (r, color) => {
+    const v = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.012, 16, 1, false, -Math.PI / 2, Math.PI), new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
+    v.scale.z = 0.9;
+    v.rotation.x = 0.12;
+    return v;
+  };
+  if (kind === 'cap') {
+    const color = pick(SHIRT, rand);
+    const c = dome(0.122, color); c.position.y = 0.065; g.add(c);
+    const v = visor(0.115, color); v.position.set(0, 0.07, 0.07); g.add(v);
+    const button = sphere(0.012, color, 6); button.position.y = 0.065 + 0.122 * 0.8; g.add(button);
+  } else if (kind === 'straw') {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.23, 0.016, 20), new THREE.MeshStandardMaterial({ color: 0xd9b870, roughness: 0.95 })); b.position.y = 0.085; g.add(b);
+    const t = dome(0.125, 0xd9b870, 0.95); t.position.y = 0.07; g.add(t);
+    const band = cyl(0.128, 0.128, 0.03, 0x6b3a1f, 16); band.position.y = 0.1; g.add(band);
+  } else if (kind === 'police') {
+    const c = dome(0.125, 0x1b2a4a, 0.85); c.position.y = 0.07; g.add(c);
+    const v = visor(0.115, 0x111111); v.position.set(0, 0.075, 0.07); g.add(v);
+    const badge = box(0.04, 0.03, 0.01, 0xd4af37); badge.position.set(0, 0.13, 0.13); g.add(badge);
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+

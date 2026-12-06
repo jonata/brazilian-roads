@@ -12,30 +12,41 @@ export class Environment {
     this.night = th.time === 'night';
     this.fogColor = new THREE.Color(th.fog);
     this.sky = createSky(th, this.fogColor);
-    this.sky.scale.setScalar(Math.min(1000, (quality.far + 400) * 0.5));
+    this.sky.scale.setScalar((quality.far + 80) * 1.0); // box corners stay inside the far plane
     scene.add(this.sky);
     if (this.night) {
       const g = new THREE.BufferGeometry();
       const pts = new Float32Array(1500 * 3);
       for (let i = 0; i < 1500; i++) {
-        const v = new THREE.Vector3().randomDirection(); v.y = Math.abs(v.y) + 0.05; v.normalize().multiplyScalar(Math.min(850, (quality.far + 400) * 0.8));
+        const v = new THREE.Vector3().randomDirection(); v.y = Math.abs(v.y) + 0.05; v.normalize().multiplyScalar((quality.far + 80) * 0.9);
         pts.set([v.x, v.y, v.z], i * 3);
       }
       g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-      this.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.5, sizeAttenuation: false, fog: false }));
+      // round, soft stars of varied brightness (plain points render as squares)
+      const col = new Float32Array(1500 * 3);
+      for (let i = 0; i < 1500; i++) { const b = 0.35 + Math.random() ** 3 * 0.9; col.set([b, b, b * (0.9 + Math.random() * 0.2)], i * 3); }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const c = document.createElement('canvas'); c.width = c.height = 32;
+      const ctx = c.getContext('2d'), grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+      grad.addColorStop(0, '#fff'); grad.addColorStop(0.25, 'rgba(255,255,255,0.8)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, 32, 32);
+      this.stars = new THREE.Points(g, new THREE.PointsMaterial({ size: 2.6, sizeAttenuation: false, fog: false, map: new THREE.CanvasTexture(c), vertexColors: true, transparent: true, depthWrite: false }));
       scene.add(this.stars);
     }
+    this.horizon = horizonHills(th, quality, this.night);
+    scene.add(this.horizon);
     scene.fog = new THREE.FogExp2(th.fog, th.fogDensity);
     this.baseFog = th.fogDensity;
     scene.background = this.fogColor;
 
-    this.hemiBase = this.night ? 0.3 : 0.25;
+    this.hemiBase = this.night ? 0.5 : 0.2;
     this.hemi = new THREE.HemisphereLight(th.sky, th.ground, this.hemiBase);
     scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(th.time === 'dusk' ? 0xffb070 : this.night ? 0x8fa8ff : 0xfff2dd, (this.night ? 0.9 : 3.0) * Math.max(th.sun, this.night ? 0.5 : 0));
+    this.sun = new THREE.DirectionalLight(th.time === 'dusk' ? 0xffb070 : this.night ? 0xa3b2d6 : 0xffe9cc, (this.night ? 0.75 : 3.5) * Math.max(th.sun, this.night ? 0.5 : 0));
     this.sunDir = sunDirection(th);
     if (th.time === 'dusk') this.sunDir.y = Math.max(this.sunDir.y, 0.22); // keep long shadows usable
-    if (quality.shadows > 0) {
+    // moonlight shadows are faint: on medium they are not worth a second pass over the scene
+    if (quality.shadows > 0 && !(this.night && quality.shadows < 2)) {
       this.sun.castShadow = true;
       this.sun.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
       const s = quality.shadows > 2 ? 45 : 35;
@@ -44,10 +55,10 @@ export class Environment {
       this.sun.shadow.normalBias = 0.03;
     }
     scene.add(this.sun, this.sun.target);
-    renderer.toneMappingExposure = this.night ? 1.35 : th.time === 'dusk' ? 1.0 : 0.95;
+    renderer.toneMappingExposure = this.night ? 1.25 : th.time === 'dusk' ? 1.0 : 0.95;
 
     // player headlights (always exist, bright at night)
-    this.headlight = new THREE.SpotLight(0xfff2cc, this.night ? 60 : 0, 70, 0.55, 0.5, 1.6);
+    this.headlight = new THREE.SpotLight(0xfff2cc, this.night ? 42 : 0, 70, 0.55, 0.6, 1.6);
     this.headlight.castShadow = false;
     scene.add(this.headlight, this.headlight.target);
 
@@ -122,6 +133,7 @@ export class Environment {
     this.sun.position.copy(center).addScaledVector(this.sunDir, 80);
     this.sun.target.position.copy(center);
     this.sky.position.copy(center);
+    this.horizon.position.set(center.x, center.y - 4, center.z);
     if (this.stars) this.stars.position.copy(center);
     return msg;
   }
@@ -131,3 +143,32 @@ export class Environment {
   // wetness factor reduces grip
   get grip() { return 1 - this.rainAmount * 0.2; }
 }
+
+// Two rings of distant hill silhouettes that travel with the player, just inside the far plane:
+// a layered horizon instead of the terrain mesh simply ending against the sky. Coloured between
+// the fog and the ground so the haze swallows them gradually.
+function horizonHills(th, quality, night) {
+  const g = new THREE.Group();
+  const R = (quality.far + 80) * 0.86;
+  const fog = new THREE.Color(th.fog), ground = new THREE.Color(th.ground);
+  [[R, 0.45, 1.0, 7], [R * 0.78, 0.62, 0.7, 13]].forEach(([r, mixK, amp, seed]) => {
+    const N = 160, pos = [], idx = [];
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      const h = amp * (14 + 10 * Math.sin(a * 3 + seed) + 7 * Math.sin(a * 7.3 + seed * 2) + 4 * Math.sin(a * 17 + seed * 3) + 2 * Math.sin(a * 41 + seed));
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      pos.push(x, -10, z, x, Math.max(2, h), z);
+      if (i < N) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    const color = fog.clone().lerp(ground.clone().multiplyScalar(night ? 0.25 : 0.62), mixK);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, fog: true }));
+    m.frustumCulled = false;
+    m.renderOrder = -1;
+    g.add(m);
+  });
+  return g;
+}
+

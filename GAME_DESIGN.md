@@ -27,7 +27,7 @@
 |---|---|
 | Vitória | Menor **% de dano** na chegada. Tempo só desempata. |
 | Tempo limite | Cada rota tem limite. Passou do tempo, cada 2 s viram +1% de dano ("diária do guincho"). |
-| Paciência do caminhoneiro | Abaixo de 25 km/h a barra do caminhoneiro esvazia, a buzina piora. Zerou: +4% de dano ("encostada do bitrem") e a barra recomeça. |
+| Paciência do motorista | Abaixo de 25 km/h a barra do motorista esvazia, a buzina piora. Zerou: +4% de dano ("encostada do bitrem") e a barra recomeça. |
 | Fiscalização | Blitz: pare dentro da faixa ou leva multa (+5%). Radar: acima do limite, +3%. Pare-e-siga: furar o PARE, +4%. Pedágio: cobra 3% de dano (não aceita Pix). |
 | Gente | Ninguém se machuca nunca. Pedestres pulam fora, comicamente. Bater em barraca/carrinho estraga **o seu** carro. |
 

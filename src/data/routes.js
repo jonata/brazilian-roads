@@ -2,7 +2,7 @@
 // Fixed events (blitz, pedágio, obras...) are placed at fractions of the route length.
 export const ROUTES = [
   {
-    id: 'taubate', name: 'Taubaté (SP)', road: 'BR-116 Via Dutra', lon: -45.55, lat: -23.03, pin: [-4, 14],
+    id: 'taubate', curves: 0.65, wear: 0.8, name: 'Taubaté (SP)', road: 'BR-116 Via Dutra', lon: -45.55, lat: -23.03, pin: [-4, 14],
     length: 1100, timeLimit: 95, difficulty: 1,
     blurb: { pt: 'A terra da vaca mais famosa da internet. Ela não está sozinha.', en: "Home of the internet's most famous cow. She's not alone." },
     theme: { sky: 0x8ec9ff, horizon: 0xdff1ff, fog: 0xcfe6f5, fogDensity: 0.004, ground: 0x6ea84a, roadside: 'farm', sun: 1.0, time: 'day' },
@@ -17,7 +17,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'pinda', name: 'Pindamonhangaba (SP)', road: 'SP-062', lon: -45.46, lat: -22.92, pin: [16, -8],
+    id: 'pinda', curves: 0.85, wear: 1.1, name: 'Pindamonhangaba (SP)', road: 'SP-062', lon: -45.46, lat: -22.92, pin: [16, -8],
     length: 1150, timeLimit: 105, difficulty: 2,
     blurb: { pt: 'Obras desde 1998. Previsão de término: sim.', en: 'Roadworks since 1998. Expected finish: yes.' },
     theme: { sky: 0x9fd0ff, horizon: 0xf2ead8, fog: 0xe0dccf, fogDensity: 0.0045, ground: 0x7aa651, roadside: 'town', sun: 1.0, time: 'day' },
@@ -32,7 +32,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'varginha', name: 'Varginha (MG)', road: 'BR-491', lon: -45.43, lat: -21.55,
+    id: 'varginha', curves: 1.45, wear: 1.0, name: 'Varginha (MG)', road: 'BR-491', lon: -45.43, lat: -21.55,
     length: 1200, timeLimit: 105, difficulty: 2,
     blurb: { pt: 'Os ETs pousaram aqui em 1996 e ainda reclamam dos buracos.', en: 'The ETs landed here in 1996 and still complain about the potholes.' },
     theme: { sky: 0xf4a06a, horizon: 0xffd8a8, fog: 0xf0b890, fogDensity: 0.005, ground: 0x7c9b48, roadside: 'farm', sun: 0.75, time: 'dusk' },
@@ -47,7 +47,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'itu', name: 'Itu (SP)', road: 'SP-075', lon: -47.3, lat: -23.26, pin: [-12, 2],
+    id: 'itu', curves: 1.1, wear: 0.9, name: 'Itu (SP)', road: 'SP-075', lon: -47.3, lat: -23.26, pin: [-12, 2],
     length: 1150, timeLimit: 110, difficulty: 3, scale: 2.2,
     blurb: { pt: 'Em Itu tudo é grande. Inclusive o buraco. Principalmente o buraco.', en: 'In Itu everything is huge. Including potholes. Especially potholes.' },
     theme: { sky: 0x8cc8f5, horizon: 0xe9f4ff, fog: 0xd6eaf7, fogDensity: 0.0035, ground: 0x6b9e45, roadside: 'town', sun: 1.0, time: 'day' },
@@ -62,7 +62,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'xiquexique', name: 'Xique-Xique (BA)', road: 'BA-052 Estrada do Feijão', lon: -42.73, lat: -10.82,
+    id: 'xiquexique', curves: 0.7, wear: 1.3, surface: 'dirt', name: 'Xique-Xique (BA)', road: 'BA-052 Estrada do Feijão', lon: -42.73, lat: -10.82,
     length: 1200, timeLimit: 110, difficulty: 3,
     blurb: { pt: 'Sol de 45 °C, terra batida e um jegue que não sai do meio.', en: '45 °C sun, dirt roads and a donkey that will not move.' },
     theme: { sky: 0x7fc4ff, horizon: 0xfff0c8, fog: 0xf1dfb5, fogDensity: 0.004, ground: 0xc9a86a, roadside: 'sertao', sun: 1.2, time: 'day' },
@@ -77,7 +77,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'quixeramobim', name: 'Quixeramobim (CE)', road: 'BR-122', lon: -39.29, lat: -5.2,
+    id: 'quixeramobim', curves: 0.85, wear: 1.2, name: 'Quixeramobim (CE)', road: 'BR-122', lon: -39.29, lat: -5.2,
     length: 1250, timeLimit: 115, difficulty: 3,
     blurb: { pt: 'Sertão raiz: carroça, jegue, malabarista no sinal e tartaruga (a de asfalto).', en: 'Real backlands: carts, donkeys, jugglers and road studs.' },
     theme: { sky: 0x86c3f0, horizon: 0xffe6b8, fog: 0xead6aa, fogDensity: 0.0042, ground: 0xb89b5e, roadside: 'sertao', sun: 1.15, time: 'day' },
@@ -92,7 +92,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'acre', name: 'Rumo ao Acre', road: 'BR-364', lon: -70.0, lat: -9.5,
+    id: 'acre', curves: 1.15, wear: 1.4, name: 'Rumo ao Acre', road: 'BR-364', lon: -70.0, lat: -9.5,
     length: 1300, timeLimit: 120, difficulty: 4, fogRoute: true,
     blurb: { pt: 'Uma estrada para um lugar que talvez não exista. O GPS discorda de si mesmo.', en: 'A road to a place that may not exist. The GPS disagrees with itself.' },
     theme: { sky: 0xb7c4cc, horizon: 0xdfe5e8, fog: 0xd4dbe0, fogDensity: 0.012, ground: 0x4f8a3c, roadside: 'jungle', sun: 0.6, time: 'day' },
@@ -107,7 +107,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'br319', name: 'BR-319 Manaus–Porto Velho', road: 'BR-319', lon: -62.0, lat: -6.0,
+    id: 'br319', curves: 0.95, wear: 1.8, name: 'BR-319 Manaus–Porto Velho', road: 'BR-319', lon: -62.0, lat: -6.0,
     length: 1400, timeLimit: 140, difficulty: 5, boss: true,
     blurb: { pt: 'O chefe final. Lama até o retrovisor, crateras com ecossistema próprio.', en: 'The final boss. Mud to the mirrors, craters with their own ecosystem.' },
     theme: { sky: 0x1b2433, horizon: 0x3a4658, fog: 0x2a3340, fogDensity: 0.009, ground: 0x3d5e2c, roadside: 'jungle', sun: 0.25, time: 'night' },
@@ -122,7 +122,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'carnaval', name: 'Modo Carnaval (Salvador)', road: 'Circuito Barra–Ondina', lon: -38.5, lat: -13.0,
+    id: 'carnaval', curves: 0.6, wear: 0.9, name: 'Modo Carnaval (Salvador)', road: 'Circuito Barra–Ondina', lon: -38.5, lat: -13.0,
     length: 1000, timeLimit: 100, difficulty: 3, carnival: true, unlock: 4,
     blurb: { pt: 'Trio elétrico, confete e folião em todo lugar. Desbloqueia com 4 rotas.', en: 'Floats, confetti and revelers everywhere. Unlocks after 4 routes.' },
     theme: { sky: 0x1a1240, horizon: 0x6a2a8a, fog: 0x3a2060, fogDensity: 0.006, ground: 0x4a6a3a, roadside: 'carnival', sun: 0.35, time: 'night' },

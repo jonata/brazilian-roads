@@ -1,18 +1,44 @@
 // Runtime for obstacles, animals, NPCs and enforcement zones (blitz, radar, pedágio, pare-e-siga).
 // Entities are built lazily as the player approaches and hidden once far behind.
 import * as THREE from 'three';
+import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import * as P from './props.js';
+import { floraCard } from './flora.js';
 import { naturalTree } from './trees.js';
 
 const bananaMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
 import { createCharacter } from './characters.js';
 import { place } from './track.js';
 import { ROAD_HALF, LANE_OFFSET, mulberry32 } from './terrain.js';
-import { groups, GROUP_OBSTACLE, GROUP_GROUND, GROUP_DEBRIS } from '../vehicle/carPhysics.js';
+import { groups, GROUP_OBSTACLE, GROUP_GROUND, GROUP_DEBRIS, groundClearance } from '../vehicle/carPhysics.js';
+import { CarModel } from '../vehicle/carModel.js';
+import { VEHICLES } from '../data/vehicles.js';
 import { signTexture } from '../gfx/textures.js';
 
 const ANIMALS = { cow: P.cow, horse: P.horse, donkey: P.donkey, goat: P.goat, capybara: P.capybara, dog: () => P.dog(true) };
 const ANIMAL_SIZE = { cow: [0.45, 0.6, 0.95], horse: [0.35, 0.8, 0.9], donkey: [0.3, 0.55, 0.65], goat: [0.2, 0.4, 0.45], capybara: [0.3, 0.3, 0.55], dog: [0.35, 0.2, 0.2] };
+// Normals averaged over every face that shares a position (the topology stays as it is, so
+// quantised, interleaved and skinning attributes are untouched).
+function smoothNormals(geo) {
+  const pos = geo.attributes.position, n = pos.count, idx = geo.index;
+  const key = i => `${Math.round(pos.getX(i) * 1e3)},${Math.round(pos.getY(i) * 1e3)},${Math.round(pos.getZ(i) * 1e3)}`;
+  const keys = Array.from({ length: n }, (_, i) => key(i)), sum = new Map();
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const tris = idx ? idx.count / 3 : n / 3;
+  for (let t = 0; t < tris; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2);
+    const fn = c.sub(b).cross(a.sub(b)); // area-weighted
+    for (const i of [i0, i1, i2]) { const s = sum.get(keys[i]); if (s) s.add(fn); else sum.set(keys[i], fn.clone()); }
+  }
+  const out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const v = sum.get(keys[i]).clone().normalize(); out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z; }
+  geo.setAttribute('normal', new THREE.BufferAttribute(out, 3));
+  return geo;
+}
+
+// head height of the rigged models, metres
+const RIGGED_HEIGHT = { horse: 2.15, donkey: 1.65, dog: 0.72 };
 const ANIMAL_SOUND = { cow: 'MUUU!', horse: 'IIIRRÍ!', donkey: 'IÓÓ-IÓÓ!', goat: 'MÉÉÉ!', capybara: '...', dog: 'au?' };
 
 export class Obstacles {
@@ -70,7 +96,7 @@ export class Obstacles {
   }
 
   worldPos(z, u) {
-    const x = this.terrain.cx(z) + u;
+    const x = this.terrain.xAt(u, z);
     return new THREE.Vector3(x, this.terrain.height(x, z), z);
   }
 
@@ -94,9 +120,8 @@ export class Obstacles {
       this.addStatic(sign, f.z, f.u + (f.u > 0 ? -f.r - 0.4 : f.r + 0.4));
     }
     if (s.type === 'pothole_banana') {
-      const b = naturalTree('banana', 1);
-      b.scale.setScalar(1.3);
-      b.traverse(o => { if (o.isMesh) { o.castShadow = true; o.material = bananaMat; } });
+      const b = this.glbModel('banana', { height: 3.2 }) || naturalTree('banana', 1);
+      if (!b.userData.glb) { b.scale.setScalar(1.3); b.traverse(o => { if (o.isMesh) { o.castShadow = true; o.material = bananaMat; } }); }
       b.position.copy(center); b.position.y -= f.depth * 0.6;
       this.scene.add(b);
       this.collider(this.R.ColliderDesc.cylinder(1, 0.15).setTranslation(center.x, center.y + 0.5, center.z), { cat: 'hard', label: 'bananeira' });
@@ -118,9 +143,10 @@ export class Obstacles {
       e.update = (dt, t, ctx) => e.people.forEach(p => this.updateDodger(p, dt, t, ctx, true));
     }
     if (s.branch) {
-      const br = new THREE.Group();
-      const stick = P.cyl(0.04, 0.05, 1.8, 0x6b4f33, 5); stick.position.y = 0.6; stick.rotation.z = 0.2; br.add(stick);
-      const leaves = P.sphere(0.4, 0x4a9e40, 6); leaves.position.set(0.18, 1.45, 0); br.add(leaves);
+      // the classic warning: a leafy branch stuck in the hole (a small photo tree, slightly leaning)
+      const br = floraCard('cerrado').clone();
+      br.scale.setScalar(1.9);
+      br.rotation.set(0, Math.random() * 6.28, 0.12);
       br.position.copy(center); br.position.y -= f.depth * 0.7;
       this.scene.add(br);
     }
@@ -175,7 +201,10 @@ export class Obstacles {
   buildTruck(e, s) {
     const side = s.side;
     const cargo = this.rnd() < 0.5 ? 'melon' : 'beer';
-    const t = P.overturnedTruck(cargo);
+    // the imported box truck lying on its side when there is one, the procedural one otherwise
+    const box = this.glbModel('boxtruck', { length: 7 });
+    if (box) { box.userData.glb.rotation.z = Math.PI / 2; box.userData.glb.position.y += 1.25; box.userData.glb.position.x += 1.1; }
+    const t = box || P.overturnedTruck(cargo);
     this.addStatic(t, s.z, side * 4.2, 0.25 * side);
     const p = t.position;
     this.collider(this.R.ColliderDesc.cuboid(1.3, 1.3, 5).setTranslation(p.x, p.y + 1.2, p.z).setRotation(this.rot(t.rotation.y)), { cat: 'hard', label: 'caminhão' });
@@ -191,9 +220,71 @@ export class Obstacles {
     e.update = (dt) => c.update(dt);
   }
 
+  // A copy of an imported scenery model, normalised: base on the ground, centred, `height` metres
+  // tall (or `length` along its longest side), wrapped in a group (null when not available).
+  glbModel(name, { height = null, length = null } = {}) {
+    const src = this.race.props?.[name];
+    if (!src) return null;
+    const m = src.clone(true);
+    m.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(m), size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+    const k = height ? height / size.y : length / Math.max(size.x, size.z);
+    m.scale.multiplyScalar(k);
+    m.position.set(-c.x * k, -bb.min.y * k, -c.z * k);
+    m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    const g = new THREE.Group();
+    g.add(m);
+    g.userData.glb = m;
+    g.userData.baseY = m.position.y;
+    return g;
+  }
+
+  // A rigged animal (horse, donkey, dog) with its own skeleton and clip mixer, `height` tall.
+  riggedAnimal(kind, height) {
+    const src = this.race.animals?.[kind];
+    if (!src) return null;
+    if (!src.smooth) {
+      // the pack's faceted look clashes with the photo-textured world: weld and smooth the normals
+      src.scene.traverse(o => {
+        if (!o.isMesh) return;
+        o.geometry = smoothNormals(o.geometry.clone());
+        // flat-coloured hide and fur: matte, no sky reflections turning the dark parts blue
+        o.material = o.material.clone();
+        o.material.roughness = 0.92; o.material.metalness = 0; o.material.envMapIntensity = 0.5;
+      });
+      src.smooth = true;
+    }
+    const m = skeletonClone(src.scene);
+    m.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(m), size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+    const k = height / size.y;
+    m.scale.multiplyScalar(k);
+    m.position.set(-c.x * k, -bb.min.y * k, -c.z * k);
+    m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+    const g = new THREE.Group();
+    g.add(m);
+    const mixer = new THREE.AnimationMixer(m);
+    const clips = Object.fromEntries(src.animations.map(a => [a.name, mixer.clipAction(a)]));
+    g.userData.rig = { mixer, clips, current: null };
+    return g;
+  }
+
+  playClip(e, name, { once = false, speed = 1 } = {}) {
+    const rig = e.mesh.userData.rig;
+    const a = rig?.clips[name];
+    if (!a) return;
+    a.timeScale = speed;
+    if (rig.current === a) return;
+    a.reset();
+    if (once) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+    a.play();
+    if (rig.current) rig.current.crossFadeTo(a, 0.35, false);
+    rig.current = a;
+  }
+
   buildAnimal(e, s) {
     const kind = s.type;
-    const mesh = ANIMALS[kind]();
+    const mesh = (kind === 'cow' && this.glbModel('zebu', { height: 1.55 })) || this.riggedAnimal(kind, RIGGED_HEIGHT[kind]) || ANIMALS[kind]();
     const sc = (this.route.scale || 1) > 1.5 && kind === 'cow' ? 1.6 : 1;
     mesh.scale.multiplyScalar(sc);
     e.kind = kind; e.mesh = mesh;
@@ -204,8 +295,15 @@ export class Obstacles {
     e.sleeping = kind === 'dog';
     this.scene.add(mesh);
     const [hx, hy, hz] = ANIMAL_SIZE[kind];
-    e.body = this.world.createRigidBody(this.R.RigidBodyDesc.kinematicPositionBased());
+    // kinematic bodies start where they stand: a first "move" from the origin would give them an
+    // enormous velocity for one step and fling whatever they touch
+    const p0 = this.worldPos(e.zz, e.u);
+    e.body = this.world.createRigidBody(this.R.RigidBodyDesc.kinematicPositionBased().setTranslation(p0.x, p0.y, p0.z).setRotation(this.rot(e.yaw)));
     this.collider(this.R.ColliderDesc.cuboid(hx * sc, hy * sc, hz * sc).setTranslation(0, hy * sc + (kind === 'dog' ? 0 : 0.35 * sc), 0), { cat: 'animal', label: kind, entity: e }, e.body);
+    if (mesh.userData.rig) {
+      // the street dog sleeps on its side: the end of the Death clip, held
+      if (e.sleeping) { this.playClip(e, 'Death', { once: true }); mesh.userData.rig.mixer.update(5); } else this.playClip(e, this.rnd() < 0.5 ? 'Eating' : 'Idle');
+    }
     this.placeAnimal(e);
   }
 
@@ -218,8 +316,12 @@ export class Obstacles {
   }
 
   updateAnimal(e, dt, t, ctx) {
+    const rig = e.mesh.userData.rig;
+    if (rig && !e.sleeping) rig.mixer.update(dt);
     if (e.sleeping) {
-      e.mesh.children[0].scale.y = 1 + Math.sin(t * 2) * 0.03; // breathing
+      const b = e.mesh.children[0];
+      b.userData.sy ??= b.scale.y;
+      b.scale.y = b.userData.sy * (1 + Math.sin(t * 2) * 0.03); // breathing
       if (e.hitAt && t - e.hitAt < 2) e.mesh.rotation.x = Math.sin(t * 20) * 0.1;
       return;
     }
@@ -241,9 +343,13 @@ export class Obstacles {
       e.u += Math.sign(du) * Math.min(Math.abs(du), speed * dt);
       const want = this.terrain.heading(e.zz) + (du > 0 ? Math.PI / 2 : -Math.PI / 2);
       e.yaw += Math.atan2(Math.sin(want - e.yaw), Math.cos(want - e.yaw)) * Math.min(1, dt * 3);
+      if (rig) this.playClip(e, 'Walk', { speed: speed * (e.kind === 'dog' ? 1.6 : 1.1) });
+      const glb = e.mesh.userData.glb;
+      if (glb) { glb.position.y = e.mesh.userData.baseY + Math.abs(Math.sin(t * 5)) * 0.035; glb.rotation.z = Math.sin(t * 5) * 0.025; } // a plodding gait
       const legs = e.mesh.userData.legs;
       if (legs) legs.forEach((l, i) => (l.rotation.x = Math.sin(t * 6 * speed + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI / 2 : 0)) * 0.5));
     }
+    else if (rig && rig.current === rig.clips.Walk) this.playClip(e, this.rnd() < 0.6 ? 'Eating' : 'Idle');
     const tail = e.mesh.userData.tail;
     if (tail) tail.rotation.z = Math.sin(t * 3) * 0.4;
     const head = e.mesh.userData.head;
@@ -258,7 +364,8 @@ export class Obstacles {
     e.dir = s.side > 0 ? -1 : 1; // which way it travels; left lane carts come toward you
     if (e.dir < 0) e.u = LANE_OFFSET + 0.8; else e.u = -(LANE_OFFSET + 0.8);
     this.scene.add(e.mesh);
-    e.body = this.world.createRigidBody(this.R.RigidBodyDesc.kinematicPositionBased());
+    const p0 = this.worldPos(e.zz, e.u);
+    e.body = this.world.createRigidBody(this.R.RigidBodyDesc.kinematicPositionBased().setTranslation(p0.x, p0.y, p0.z).setRotation(this.rot(this.terrain.heading(e.zz) + (e.dir < 0 ? Math.PI : 0))));
     this.collider(this.R.ColliderDesc.cuboid(0.8, 0.8, 2.3).setTranslation(0, 0.9, 0.6), { cat: 'animal', label: 'carroça', entity: e }, e.body);
   }
 
@@ -328,11 +435,10 @@ export class Obstacles {
     this.updateDodger(p, dt, t, ctx, false);
     if (e.role === 'seller' && ctx.player && !p.shouted && Math.abs(ctx.player.z - p.z) < 25) {
       p.shouted = true;
-      this.audio?.seller(e.c.extras.userData.product, this.lang);
-      const lines = this.lang === 'en'
-        ? { water: 'Cold water! 3 for 5!', biscoito: 'Globo biscuits!', charger: 'Charger! Any phone!' }
-        : { water: 'Olha a água! 3 é 5!', biscoito: 'Ó o Biscoito Globo!', charger: 'Carregador! Pra todo celular!' };
-      this.race.say(lines[e.c.extras.userData.product] || lines.water, this.worldPos(p.z, p.u).add(new THREE.Vector3(0, 2.4, 0)), '#ffe066');
+      const product = ['water', 'biscoito', 'charger'].includes(e.c.extras.userData.product) ? e.c.extras.userData.product : 'water';
+      const at = this.worldPos(p.z, p.u).add(new THREE.Vector3(0, 1.6, 0));
+      this.audio?.voice('seller_' + product, this.lang, at);
+      this.race.speak(this.audio?.voiceText('seller_' + product, this.lang) ?? '', at.clone().add(new THREE.Vector3(0, 0.8, 0)));
     }
   }
 
@@ -361,9 +467,13 @@ export class Obstacles {
           p.depthLift = inPit ? 0.6 : 0;
           c.play('dodge');
           if (v.isPlayer) {
-            const msgs = this.lang === 'en' ? ['WHOA!', 'Careful, mister!', 'Ole!', 'Holy moly!'] : ['ÊPA!', 'Olha a criança!', 'Ó o pé!', 'Valha-me Deus!', 'Sai, capeta!'];
-            this.race.say(msgs[(Math.random() * msgs.length) | 0], this.worldPos(p.z, p.u).add(new THREE.Vector3(0, 2.4, 0)), '#ffffff');
-            this.audio?.yelp();
+            const ids = this.audio?.voiceIds('dodge_', this.lang) || [];
+            const id = ids[(Math.random() * ids.length) | 0];
+            const at = this.worldPos(p.z, p.u).add(new THREE.Vector3(0, 1.6, 0));
+            if (id) {
+              this.audio.voice(id, this.lang, at);
+              this.race.speak(this.audio.voiceText(id, this.lang), at.clone().add(new THREE.Vector3(0, 0.8, 0)));
+            }
           }
           break;
         }
@@ -416,10 +526,57 @@ export class Obstacles {
     this.scene.add(text);
   }
 
+  // The checkpoint's patrol car: the Palio model in white with the PM's blue band and lettering
+  // and a roof light bar, standing on its wheels. Null until the race preloads the model.
+  policeCarModel() {
+    const glb = this.race.policeGLB;
+    if (!glb) return null;
+    const def = VEHICLES.find(v => v.id === 'palio');
+    const m = new CarModel(def, { driver: false, rand: () => 0.5 });
+    glb.userData.tint = '#efefec';
+    m.useGLB(glb);
+    const d = m.d, hp = -d.hgt / 2 + (d.radius + 0.22 - groundClearance(def));
+    m.wheels.forEach((w, i) => w.position.set((i % 2 ? -1 : 1) * (d.wid / 2 - d.wheelW / 2 - 0.02), hp - 0.22, (i < 2 ? 1 : -1) * d.wheelbase / 2));
+    m.root.position.y = -(hp - 0.22) + d.radius;
+    m.root.updateMatrixWorld(true);
+    const bb = new THREE.Box3();
+    glb.traverseVisible(o => { if (o.isMesh) bb.expandByObject(o); });
+    bb.applyMatrix4(m.body.matrixWorld.clone().invert());
+    // the roof under the bar: a ray down the middle (the box top can be a mirror or an antenna)
+    const ray = new THREE.Raycaster(new THREE.Vector3(0, bb.max.y + 1, (bb.max.z + bb.min.z) / 2).applyMatrix4(m.body.matrixWorld), new THREE.Vector3(0, -1, 0));
+    const hit = ray.intersectObject(glb, true)[0];
+    const roof = hit ? hit.point.applyMatrix4(m.body.matrixWorld.clone().invert()).y : bb.max.y;
+    // side bands with lettering, just proud of the doors
+    const band = signTexture(this.lang === 'en' ? 'MILITARY POLICE' : 'POLÍCIA MILITAR', { bg: '#1d3f8f', fg: '#ffffff', border: '#1d3f8f', w: 1024, h: 128 });
+    const bandMat = new THREE.MeshStandardMaterial({ map: band, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2 });
+    const bl = (bb.max.z - bb.min.z) * 0.62, bh = 0.2, by = bb.min.y + (bb.max.y - bb.min.y) * 0.42;
+    for (const sx of [-1, 1]) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(bl, bh), bandMat);
+      p.position.set(sx * (bb.max.x + 0.004), by, (bb.max.z + bb.min.z) / 2);
+      p.rotation.y = sx * Math.PI / 2;
+      m.body.add(p);
+    }
+    // light bar: black base, red and blue domes that flash
+    const top = roof, cz = (bb.max.z + bb.min.z) / 2;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.07, 0.3), new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.5, metalness: 0.4 }));
+    base.position.set(0, top - 0.005, cz);
+    m.body.add(base);
+    const lights = [0xff1a1a, 0x1a4dff].map((c, i) => {
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.11, 0.24), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 2, roughness: 0.2, transparent: true, opacity: 0.92 }));
+      l.position.set(i ? 0.27 : -0.27, top + 0.07, cz);
+      m.body.add(l);
+      return l;
+    });
+    const g = new THREE.Group();
+    g.add(m.root);
+    g.userData.lights = lights;
+    return g;
+  }
+
   buildBlitz(e, s) {
     this.stopZoneCommon(e, s, this.lang === 'en' ? 'STOP' : 'PARE');
     e.kind = 'blitz';
-    const car = P.policeCar();
+    const car = this.policeCarModel() || P.policeCar();
     this.addStatic(car, s.z + 6, ROAD_HALF + 2, 0.3);
     e.lights = car.userData.lights;
     e.cops = [];
@@ -452,7 +609,11 @@ export class Obstacles {
         if (!e.stopped.has(v)) {
           e.stopped.add(v);
           if (e.kind === 'toll') this.race.penalty(v, 'toll', 3, this.lang === 'en' ? 'TOLL: 3% damage. No Pix.' : 'PEDÁGIO: 3% de dano. Não aceita Pix.');
-          else if (v.isPlayer) this.race.say(this.lang === 'en' ? 'Documents OK. Move along!' : 'Documento em dia. Pode seguir!', this.worldPos(e.z, ROAD_HALF - 1).add(new THREE.Vector3(0, 2.5, 0)), '#9fd3ff');
+          else if (v.isPlayer) {
+            const at = this.worldPos(e.z, ROAD_HALF - 1).add(new THREE.Vector3(0, 1.7, 0));
+            this.audio?.voice('police_ok', this.lang, at);
+            this.race.speak(this.audio?.voiceText('police_ok', this.lang) ?? '', at.clone().add(new THREE.Vector3(0, 0.8, 0)));
+          }
         }
       }
       if (v.z > e.z1 + 1) {

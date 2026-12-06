@@ -26,14 +26,14 @@ export function sampleGrid(terrain, z0, z1, dz, us, { sink = 0, skipInner = fals
   let k = 0, m = 0;
   for (let r = 0; r <= rows; r++) {
     const z = z0 + ((z1 - z0) * r) / rows;
-    const c = terrain.cx(z);
+    const c = terrain.cx(z), sec = 1 / Math.cos(terrain.heading(z)), v = terrain.arc(z) / 10;
     for (let j = 0; j < cols; j++) {
       const u = us[j];
-      pos[k++] = c + u;
+      pos[k++] = c + u * sec;
       pos[k++] = terrain.heightLocal(u, z) - sink;
       pos[k++] = z;
       uv[m++] = (u - us[0]) / (us[cols - 1] - us[0]);
-      uv[m++] = z / 10;
+      uv[m++] = v;
     }
   }
   const idx = [];
@@ -58,18 +58,21 @@ export function buildGroundColliders(world, R, terrain, z0 = terrain.start, z1 =
   for (let z = z0; z < z1; z += chunk) {
     const ze = Math.min(z1, z + chunk);
     const road = sampleGrid(terrain, z, ze, 0.5, rs);
-    colliders.push(world.createCollider(R.ColliderDesc.trimesh(road.pos, road.idx).setFriction(1).setCollisionGroups(g), body));
+    // FIX_INTERNAL_EDGES: no ghost collisions with the seams between triangles, which otherwise
+    // kick a fast car into the air at pothole lips and chunk borders
+    const flags = R.TriMeshFlags?.FIX_INTERNAL_EDGES;
+    colliders.push(world.createCollider(R.ColliderDesc.trimesh(road.pos, road.idx, flags).setFriction(1).setCollisionGroups(g), body));
     const ter = sampleGrid(terrain, z, ze, 2.5, ts, { skipInner: true });
-    colliders.push(world.createCollider(R.ColliderDesc.trimesh(ter.pos, ter.idx).setFriction(0.9).setCollisionGroups(g), body));
+    colliders.push(world.createCollider(R.ColliderDesc.trimesh(ter.pos, ter.idx, flags).setFriction(0.9).setCollisionGroups(g), body));
   }
   // Invisible walls keep everyone near the road.
   for (let z = z0; z < z1; z += 10) {
-    const zm = z + 5, c = terrain.cx(zm), h = terrain.heading(zm);
+    const zm = z + 5, h = terrain.heading(zm);
     for (const side of [-1, 1]) {
       const u = side * 26;
       const y = terrain.heightLocal(u, zm);
       colliders.push(world.createCollider(
-        R.ColliderDesc.cuboid(0.5, 6, 5.6).setTranslation(c + u, y + 3, zm)
+        R.ColliderDesc.cuboid(0.5, 6, 5.6 / Math.cos(h)).setTranslation(terrain.xAt(u, zm), y + 3, zm)
           .setRotation({ x: 0, y: Math.sin(h / 2), z: 0, w: Math.cos(h / 2) })
           .setCollisionGroups(groups(GROUP_GROUND, 0xfffe)), body));
     }

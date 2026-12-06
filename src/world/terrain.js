@@ -41,31 +41,77 @@ export class Terrain {
     this.start = -60;
     this.end = route.length + 80;
     const rnd = mulberry32(seed * 9973 + route.length);
-    this.curve = [
-      { a: 14 + rnd() * 10, f: 1 / (260 + rnd() * 120), p: rnd() * 6 },
-      { a: 6 + rnd() * 6, f: 1 / (110 + rnd() * 60), p: rnd() * 6 },
-    ];
+    this.buildCurve(rnd, route.curves ?? 1);
     this.hills = [
       { a: 2.5 + rnd() * 3, f: 1 / (200 + rnd() * 100), p: rnd() * 6 },
       { a: 0.8 + rnd(), f: 1 / (70 + rnd() * 30), p: rnd() * 6 },
     ];
-    this.features = [];   // potholes / bumps: {type, z, u, r, depth, ...}
+    this.features = [];   // potholes / bumps / bulges / dips: {type, z, u, r, depth, ...}
+    this.decals = [];     // surface-only wear: patches, cracks, tyre shreds, roadkill
+    this.wear = route.wear ?? 1; // how worn out the asphalt is (ruts, waves, broken edges)
     this.segments = [];   // {type:'dirt'|'mud'|'flood'|'obras', z0, z1}
     this.bucket = new Map(); // z-bucket index of features for fast height lookup
   }
 
-  // Lateral centerline offset at distance z (flattened near the start line).
-  cx(z) {
-    const ramp = smooth(0, 120, z);
-    let x = 0;
-    for (const c of this.curve) x += c.a * Math.sin(z * c.f + c.p) - c.a * Math.sin(c.p);
-    return x * ramp;
+  // The road as a heading profile: straights, bends that ease into a target heading and S-bends,
+  // integrated into the centerline (x as a function of z, so |heading| stays under ~52°). Bend
+  // sharpness is capped (radius ~45 m) so the inner edge of the 14 m road never pinches.
+  // `k` scales how winding the route is (a highway ~0.6, a serra 1.4).
+  buildCurve(rnd, k) {
+    const keys = [[this.start, 0], [110, 0]];
+    let z = 110, cur = 0;
+    let first = true;
+    while (z < this.end) {
+      z += first ? 30 + rnd() * 40 : (50 + rnd() * 150) / (0.4 + k * 0.6); // the first bend comes early
+      first = false;
+      keys.push([z, cur]);
+      const mag = Math.min(0.9, (0.22 + rnd() * 0.6) * k);
+      let target = (rnd() < 0.5 ? -1 : 1) * mag;
+      if (Math.abs(cur) > 0.25 && rnd() < 0.55) target = -Math.sign(cur) * mag; // S-bend
+      else if (Math.abs(cur) > 0.25 && rnd() < 0.4) target = 0;                 // straighten out
+      z += Math.max(40 + rnd() * 80, Math.abs(target - cur) * 70);
+      keys.push([z, target]);
+      cur = target;
+    }
+    const n = Math.ceil(this.end - this.start) + 3;
+    this.curveZ0 = this.start;
+    this.hTab = new Float32Array(n);
+    this.xTab = new Float32Array(n);
+    this.sTab = new Float32Array(n);
+    let ki = 0;
+    for (let i = 0; i < n; i++) {
+      const zz = this.start + i;
+      while (ki < keys.length - 2 && keys[ki + 1][0] < zz) ki++;
+      const [z0, h0] = keys[ki], [z1, h1] = keys[Math.min(ki + 1, keys.length - 1)];
+      this.hTab[i] = h0 + (h1 - h0) * smooth(z0, z1, zz);
+      if (i > 0) {
+        const hm = (this.hTab[i] + this.hTab[i - 1]) / 2;
+        this.xTab[i] = this.xTab[i - 1] + Math.tan(hm);
+        this.sTab[i] = this.sTab[i - 1] + 1 / Math.cos(hm);
+      }
+    }
+    // the start line sits at x = 0
+    const x0 = this.tab(this.xTab, 0), s0 = this.tab(this.sTab, 0);
+    for (let i = 0; i < n; i++) { this.xTab[i] -= x0; this.sTab[i] -= s0; }
   }
 
-  // Heading (radians around Y) of the road at z: the direction of travel is +Z.
-  heading(z) {
-    return Math.atan2(this.cx(z + 1) - this.cx(z - 1), 2);
+  tab(t, z) {
+    const f = Math.min(t.length - 1.001, Math.max(0, z - this.curveZ0)), i = Math.floor(f), a = f - i;
+    return t[i] * (1 - a) + t[i + 1] * a;
   }
+
+  // Lateral centerline offset at distance z.
+  cx(z) { return this.tab(this.xTab, z); }
+
+  // Heading (radians around Y) of the road at z: the direction of travel is +Z.
+  heading(z) { return this.tab(this.hTab, z); }
+
+  // Distance driven along the road up to z (longer than z in bends): texture coordinates.
+  arc(z) { return this.tab(this.sTab, z); }
+
+  // World x of the point `u` metres to the side of the centerline (perpendicular distance), at z.
+  // Every placement goes through here so the road keeps its width in bends.
+  xAt(u, z) { return this.cx(z) + u / Math.cos(this.heading(z)); }
 
   base(z) {
     let y = 0;
@@ -95,11 +141,25 @@ export class Terrain {
       // shoulder → shallow ditch → rolling field rising away from the road
       const t = au - ROAD_HALF;
       y += -0.25 * smooth(0, 1.5, t) + 0.25 * smooth(2.5, 6, t) + Math.max(0, t - 6) * 0.12;
+      // the shoulder sits a few centimetres below the asphalt: dropping a wheel off the edge hurts
+      y -= this.wear * 0.085 * (1 - smooth(0.25, 1.4, t)) * (0.7 + 0.3 * vnoise(z * 0.3, 4.2));
       y += vnoise(u * 0.08, z * 0.08) * 1.2 * smooth(6, 20, t);
       return y;
     }
     // road crown
     y += 0.06 * (1 - (au / ROAD_HALF) ** 2);
+    const w = this.wear;
+    if (w > 0) {
+      // wheel ruts pressed in by loaded trucks, deeper where the asphalt is tired
+      const tired = 0.45 + 0.55 * (vnoise(3.1, z * 0.02) * 0.5 + 0.5);
+      for (const lane of [-LANE_OFFSET, LANE_OFFSET]) for (const side of [-0.85, 0.85]) {
+        const d = u - lane - side;
+        y -= w * 0.03 * tired * Math.exp(-(d * d) / 0.07);
+      }
+      // settled, wavy asphalt and a crumbling edge
+      y += w * (vnoise(u * 0.35, z * 0.11) * 0.03 + vnoise(u * 0.9 + 7, z * 0.45) * 0.01);
+      y -= w * 0.03 * smooth(ROAD_HALF - 0.6, ROAD_HALF, au) * (0.5 + 0.5 * vnoise(z * 0.7, 1.7));
+    }
     const seg = this.segmentAt(z);
     if (seg) {
       const fade = smooth(seg.z0, seg.z0 + 8, z) * (1 - smooth(seg.z1 - 8, seg.z1, z));
@@ -115,6 +175,15 @@ export class Terrain {
           if (Math.abs(dz) < f.w) y += f.h * Math.cos((dz / f.w) * Math.PI * 0.5) ** 2 * (1 - smooth(ROAD_HALF - 0.6, ROAD_HALF, au));
           continue;
         }
+        if (f.type === 'dip') { // a sunken stretch across the road
+          if (Math.abs(dz) < f.w) y -= f.depth * Math.cos((dz / f.w) * Math.PI * 0.5) ** 2;
+          continue;
+        }
+        if (f.type === 'bulge') { // asphalt pushed up by roots or heat
+          const d2 = Math.hypot(u - f.u, dz * 0.8);
+          if (d2 < f.r) y += f.h * smooth(f.r, 0, d2);
+          continue;
+        }
         const du = u - f.u;
         const d = Math.sqrt(du * du + dz * dz * (f.sz || 1));
         if (d < f.r) {
@@ -126,20 +195,20 @@ export class Terrain {
     return y;
   }
 
-  // Road-local coordinates for a world position (approximate, fine for gentle curves).
+  // Road-local coordinates for a world position (u: perpendicular distance from the centerline).
   toLocal(x, z) {
-    return { u: x - this.cx(z), z };
+    return { u: (x - this.cx(z)) * Math.cos(this.heading(z)), z };
   }
 
   height(x, z) {
-    return this.heightLocal(x - this.cx(z), z);
+    return this.heightLocal(this.toLocal(x, z).u, z);
   }
 
   featureAt(u, z, margin = 0.3) {
     const list = this.bucket.get(Math.floor(z / 10));
     if (!list) return null;
     for (const f of list) {
-      if (f.type === 'bump') { if (Math.abs(z - f.z) < f.w + margin) return f; continue; }
+      if (f.type === 'bump' || f.type === 'dip') { if (Math.abs(z - f.z) < f.w + margin) return f; continue; }
       const du = u - f.u, dz = z - f.z;
       if (du * du + dz * dz < (f.r + margin) ** 2) return f;
     }

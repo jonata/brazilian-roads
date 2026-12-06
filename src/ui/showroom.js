@@ -3,13 +3,37 @@ import * as THREE from 'three';
 import { CarModel } from '../vehicle/carModel.js';
 import { loadVehicleGLB } from '../assets.js';
 import { roadTexture } from '../gfx/textures.js';
+import { photoSet } from '../gfx/surfaces.js';
+import keyart from './img/keyart.webp';
+
+// The menu key art, blurred and darkened, behind the turntable: the showroom sits in the game's
+// world instead of a void (the left side stays darkest for the menu column).
+function backdrop(scene) {
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = 1024; c.height = Math.round(1024 * img.height / img.width);
+    const ctx = c.getContext('2d');
+    ctx.filter = 'blur(7px) brightness(0.62) saturate(1.1)';
+    ctx.drawImage(img, -20, -20, c.width + 40, c.height + 40);
+    ctx.filter = 'none';
+    const g = ctx.createLinearGradient(0, 0, c.width, 0);
+    g.addColorStop(0, 'rgba(6,30,18,0.85)'); g.addColorStop(0.45, 'rgba(6,30,18,0.35)'); g.addColorStop(1, 'rgba(6,30,18,0.1)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, c.width, c.height);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    scene.background = t;
+  };
+  img.src = keyart;
+}
 
 export class Showroom {
   constructor(renderer) {
     this.renderer = renderer;
     const scene = (this.scene = new THREE.Scene());
-    scene.background = new THREE.Color(0x15202e);
-    scene.fog = new THREE.Fog(0x15202e, 12, 30);
+    scene.background = new THREE.Color(0x0d2418);
+    scene.fog = new THREE.Fog(0x0d2418, 14, 34);
+    backdrop(scene);
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
     this.camera.position.set(5.2, 2.2, 6.4);
     scene.add(new THREE.HemisphereLight(0xbcd7ff, 0x3a2a1a, 1.0));
@@ -22,7 +46,9 @@ export class Showroom {
     const rim = new THREE.DirectionalLight(0xffb36b, 1.4);
     rim.position.set(-6, 3, -6);
     scene.add(rim);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.8, 0.2, 48), new THREE.MeshStandardMaterial({ map: roadTexture(), roughness: 0.9 }));
+    const asphalt = photoSet('asphalt');
+    const discMat = new THREE.MeshStandardMaterial({ map: roadTexture(), normalMap: asphalt.normal, roughnessMap: asphalt.rough, roughness: 1 });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.8, 0.2, 48), discMat);
     disc.position.y = -0.1;
     disc.receiveShadow = true;
     this.platform = new THREE.Group();
