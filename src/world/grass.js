@@ -52,9 +52,10 @@ export class Grass {
   constructor(scene, terrain, route, quality) {
     this.terrain = terrain;
     this.style = STYLE[route.theme.roadside] || STYLE.farm;
-    this.width = quality.grass > 1 ? 22 : 13;
-    this.ahead = quality.grass > 1 ? 130 : 80;
-    this.perSlab = Math.round((quality.grass > 1 ? 2600 : 1300) * this.style.density);
+    // medium (0.5) keeps a light band along the shoulders so phones don't see bare ground
+    this.width = quality.grass > 1 ? 22 : quality.grass < 1 ? 9 : 13;
+    this.ahead = quality.grass > 1 ? 130 : quality.grass < 1 ? 55 : 80;
+    this.perSlab = Math.round((quality.grass > 1 ? 2600 : quality.grass < 1 ? 600 : 1300) * this.style.density);
     this.uniforms = { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uFade: { value: this.ahead - 15 } };
     const st = this.style;
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, side: THREE.DoubleSide });

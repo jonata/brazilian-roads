@@ -38,8 +38,8 @@ export async function loadManifest() {
     manifest = r.ok ? await r.json() : {};
   } catch { manifest = {}; }
   for (const k of ['vehicles', 'props', 'animals']) manifest[k] ||= {};
-  for (const k of ['characters', 'animations']) manifest[k] ||= [];
-  for (const k of ['characters', 'animations']) manifest[k].forEach(e => (e.file = BASE + e.file));
+  for (const k of ['characters', 'animations', 'people']) manifest[k] ||= [];
+  for (const k of ['characters', 'animations', 'people']) manifest[k].forEach(e => (e.file = BASE + e.file));
   return manifest;
 }
 

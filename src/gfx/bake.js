@@ -195,3 +195,24 @@ function floatCopy(geo) {
   }
   return out;
 }
+
+// Normals averaged over every face that shares a position (the topology stays as it is, so
+// quantised, interleaved and skinning attributes are untouched).
+export function smoothNormals(geo) {
+  const pos = geo.attributes.position, n = pos.count, idx = geo.index;
+  const key = i => `${Math.round(pos.getX(i) * 1e3)},${Math.round(pos.getY(i) * 1e3)},${Math.round(pos.getZ(i) * 1e3)}`;
+  const keys = Array.from({ length: n }, (_, i) => key(i)), sum = new Map();
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const tris = idx ? idx.count / 3 : n / 3;
+  for (let t = 0; t < tris; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2);
+    const fn = c.sub(b).cross(a.sub(b)); // area-weighted
+    for (const i of [i0, i1, i2]) { const s = sum.get(keys[i]); if (s) s.add(fn); else sum.set(keys[i], fn.clone()); }
+  }
+  const out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const v = sum.get(keys[i]).clone().normalize(); out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z; }
+  geo.setAttribute('normal', new THREE.BufferAttribute(out, 3));
+  return geo;
+}
+

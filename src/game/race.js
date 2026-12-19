@@ -111,8 +111,8 @@ export class Race {
     this.vehicleByCollider = new Map(this.vehicles.map(v => [v.phys.collider.handle, v]));
     progress(0.85);
 
-    // the impatient driver behind (a truck)
-    this.truck = bitrem();
+    // the impatient lorry tailgating the player: the imported box truck when there is one
+    this.truck = this.tailgater() || bitrem();
     this.truck.visible = false;
     scene.add(this.truck);
     this.truckZ = -30;
@@ -227,6 +227,10 @@ export class Race {
     // freeCam ({ pos, look, fov } in world space) parks the camera for screenshots and debugging
     if (this.freeCam) { this.camera.position.copy(this.freeCam.pos); this.camera.lookAt(this.freeCam.look); this.camera.fov = this.freeCam.fov || 55; this.camera.updateProjectionMatrix(); }
     else { this.rig.update(dt, p); this.clearSightLine(p); }
+    if (this.env.carFill) {
+      this.env.carFill.position.copy(this.camera.position).y += 1.2;
+      this.env.carFill.target.position.copy(p.model.root.position);
+    }
     this.app.hud.update(this, dt);
     this.lodT = (this.lodT || 0) - dt;
     if (this.lodT <= 0 && this.lods.length) { this.lodT = 0.25; updateLods(this.lods, this.camera.position, LOD_DIST[this.quality.name] || 80); }
@@ -312,6 +316,21 @@ export class Race {
     if (!p.finished) { p.finished = true; p.finishTime = this.raceTime; }
     this.app.hud.countdown(p.towed ? (this.lang === 'en' ? 'TOWED' : 'GUINCHADO') : (this.lang === 'en' ? 'ARRIVED!' : 'CHEGOU!'));
     setTimeout(() => this.app.showResults(this.results()), 2500);
+  }
+
+  // The box truck model facing down the road, with two soft headlight glows (a sprite, not a lit box:
+  // a box blooms into a hard white square at night).
+  tailgater() {
+    const g = this.obstacles.glbModel('boxtruck', { length: 9 });
+    if (!g) return null;
+    g.userData.glb.rotation.y = -Math.PI / 2; // the model is built along x, cab at +x
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const ctx = c.getContext('2d'), grd = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, '#fff'); grd.addColorStop(0.3, 'rgba(150,145,130,0.5)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grd; ctx.fillRect(0, 0, 64, 64);
+    const mat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), color: 0xfff1c8, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: this.env?.night ? 1 : 0.35 });
+    for (const x of [-0.85, 0.85]) { const s = new THREE.Sprite(mat); s.scale.setScalar(0.9); s.position.set(x, 1.0, 4.4); g.add(s); }
+    return g;
   }
 
   // People standing between the chase camera and the player's car would fill the frame: hide them
@@ -424,10 +443,10 @@ function bitrem() {
   const cab = P.box(2.5, 2.8, 2.6, 0xd9342b); cab.position.set(0, 1.9, 1.6); g.add(cab);
   const glass = P.box(2.3, 0.9, 0.05, 0x1c2733); glass.position.set(0, 2.6, 2.92); g.add(glass);
   const grill = P.box(2.2, 0.8, 0.05, 0xcccccc, { metalness: 0.8, roughness: 0.3 }); grill.position.set(0, 1.0, 2.92); g.add(grill);
-  for (const x of [-0.9, 0.9]) { const l = P.box(0.35, 0.2, 0.05, 0xfff6d5, { emissive: 0xfff2c0, emissiveIntensity: 2 }); l.position.set(x, 1.0, 2.95); g.add(l); }
+  for (const x of [-0.9, 0.9]) { const l = P.box(0.35, 0.2, 0.05, 0xfff6d5, { emissive: 0xfff2c0, emissiveIntensity: 0.9 }); l.position.set(x, 1.0, 2.95); g.add(l); }
   const trailer = P.box(2.6, 3.2, 11, 0xe9e4d8); trailer.position.set(0, 2.2, -5.4); g.add(trailer);
   for (const z of [1.6, -2.5, -8]) for (const x of [-1.15, 1.15]) { const w = P.cyl(0.55, 0.55, 0.4, 0x1a1a1a, 12); w.rotation.z = Math.PI / 2; w.position.set(x, 0.55, z); g.add(w); }
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.5), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.5), new THREE.MeshStandardMaterial({ color: 0xe8e6df, roughness: 0.6 }));
   sign.position.set(0, 3.05, 2.93);
   g.add(sign);
   return g;

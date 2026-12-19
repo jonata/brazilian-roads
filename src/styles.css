@@ -244,6 +244,7 @@ svg.map { -webkit-mask-image: radial-gradient(ellipse 62% 60% at 50% 50%, #000 7
   .timer-panel { min-width: 0; }
   .time { font-size: 30px; }
   .speedo-read b { font-size: 17px; }
+  .speedo-read { bottom: 8%; } /* below the needle's pivot on the small dial */
   .speedo-read span { display: none; }
   .main-menu { grid-template-columns: 1fr; align-content: center; background: linear-gradient(rgba(6, 30, 18, .9), rgba(6, 30, 18, .5) 55%, transparent); }
   .routes { grid-template-columns: 1fr; grid-template-rows: auto minmax(160px, 1fr) auto auto; overflow: auto; }

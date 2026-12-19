@@ -177,10 +177,36 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       houseColors.forEach((c, i) => scatter(group, P.house(c, i % 2 ? 0xb4532a : 0x8e3b1f), list.filter((_, j) => j % houseColors.length === i), { shadows: quality.shadows > 0 }));
     } else if (k === 'fence') scatter(group, P.fence(spacing * 0.9), list, { shadows: false });
     else if (k === 'pole') {
+      // tapered concrete post, a crossarm across the road with three insulators, and the wires
+      // sagging from post to post along each side (all wires in one line mesh)
       const pole = new THREE.Group();
-      const p = P.cyl(0.1, 0.13, 8, 0x9a9a9a, 6); p.position.y = 4; pole.add(p);
-      const arm = P.box(0.1, 0.1, 1.5, 0x9a9a9a); arm.position.set(0, 7.8, 0.7); pole.add(arm);
-      scatter(group, pole, list, { shadows: false });
+      const p = P.cyl(0.09, 0.16, 8.5, 0xa7a49c, 8); p.position.y = 4.25; pole.add(p);
+      const arm = P.box(2.0, 0.1, 0.12, 0x7a756c); arm.position.set(0, 7.9, 0); pole.add(arm);
+      for (const x of [-0.85, 0, 0.85]) { const ins = P.cyl(0.04, 0.05, 0.16, 0xcfd8dc, 6); ins.position.set(x, 8.03, 0); pole.add(ins); }
+      const posts = list.map(t => ({ ...t, rot: terrain.heading(t.z) }));
+      scatter(group, pole, posts, { shadows: false });
+      const pts = [];
+      for (const sideSign of [-1, 1]) {
+        const row = posts.filter(t => Math.sign(t.x - terrain.cx(t.z)) === sideSign).sort((a, b) => a.z - b.z);
+        for (let i = 1; i < row.length; i++) {
+          const a = row[i - 1], b = row[i];
+          if (b.z - a.z > 70) continue;
+          for (const off of [-0.85, 0, 0.85]) {
+            const pa = new THREE.Vector3(off, 8.1, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), a.rot).add(new THREE.Vector3(a.x, a.y, a.z));
+            const pb = new THREE.Vector3(off, 8.1, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), b.rot).add(new THREE.Vector3(b.x, b.y, b.z));
+            const sag = 0.25 + pa.distanceTo(pb) * 0.012;
+            for (let k2 = 0; k2 < 8; k2++) {
+              const t0 = k2 / 8, t1 = (k2 + 1) / 8;
+              for (const t of [t0, t1]) { const q = pa.clone().lerp(pb, t); q.y -= sag * 4 * t * (1 - t); pts.push(q.x, q.y, q.z); }
+            }
+          }
+        }
+      }
+      if (pts.length) {
+        const wg = new THREE.BufferGeometry();
+        wg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+        group.add(new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x1e1f22 })));
+      }
     } else {
       // three shapes per species so the roadside doesn't look copy-pasted
       for (let v = 0; v < 3; v++) scatter(group, naturalTree(k, v), list.filter((_, j) => j % 3 === v), { shadows: quality.shadows > 1, smooth: true });

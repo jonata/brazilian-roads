@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { box, cyl, sphere, mat } from './props.js';
-import { mergePlain } from '../gfx/bake.js';
+import { mergePlain, smoothNormals } from '../gfx/bake.js';
 
 const SKIN = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0x5c3a21];
 const SHIRT = [0xe63946, 0x2a9d8f, 0xf4a261, 0x457b9d, 0xffd166, 0x06d6a0, 0xef476f, 0xffffff, 0x8338ec];
@@ -14,7 +14,7 @@ const PANTS = [0x1d3557, 0x333333, 0x6b4a2b, 0x2b4a2b, 0x4a4a6a, 0x8a6d3b];
 const pick = (arr, r) => arr[Math.floor(r() * arr.length) % arr.length];
 
 // Mixamo library, filled by loadCharacterLibrary() when a manifest exists.
-const lib = { bases: [], clips: new Map(), hair: new Map() };
+const lib = { bases: [], clips: new Map(), hair: new Map(), people: new Map() };
 
 export async function loadCharacterLibrary(manifest, loader) {
   if (!manifest?.characters?.length) return false;
@@ -29,6 +29,11 @@ export async function loadCharacterLibrary(manifest, loader) {
       if (!name.startsWith('hair_')) continue;
       const gltf = await loader.loadAsync(import.meta.env.BASE_URL + e.file).catch(() => null);
       if (gltf) lib.hair.set(name.slice(5), gltf.scene);
+    }
+    // clothed people with their own clips (loaded alongside, never instead of, the base bodies)
+    for (const pp of manifest.people || []) {
+      const gltf = await loader.loadAsync(pp.file).catch(() => null);
+      if (gltf) lib.people.set(pp.name, { scene: gltf.scene, clips: new Map(gltf.animations.map(a => [a.name.replace(/^.*\|/, ''), a])) });
     }
     for (const a of manifest.animations || []) {
       const gltf = await loader.loadAsync(a.file);
@@ -312,9 +317,90 @@ class ProceduralCharacter {
 }
 
 // role: seller | performer | drunk | police | picnic | worker | reveler
+// Which clothed pack models play which roles; the police and the riders keep the base bodies (their
+// poses come from the animation library). Picnickers need a sitting clip: the Human family has one.
+const PACK_ROLES = {
+  seller: ['casual_man', 'casual_woman', 'man', 'woman', 'farmer'], worker: ['worker_a', 'worker_b'],
+  reveler: ['woman_dress', 'woman', 'casual_woman', 'man', 'punk'], performer: ['punk', 'casual_man', 'woman_dress'],
+  drunk: ['man', 'casual_man', 'farmer'], picnic: ['man', 'woman', 'woman_dress', 'casual_woman'],
+};
+const PACK_CLIPS = {
+  idle: ['Idle_Neutral', 'Idle', 'Female_Idle', 'Man_Idle'], walk: ['Walk', 'Female_Walk', 'Man_Walk'],
+  drunk: ['Walk', 'Female_Walk', 'Man_Walk'], wave: ['Wave', 'Female_Clapping', 'Man_Clapping'],
+  offer: ['Interact', 'Wave', 'Female_Standing', 'Man_Standing'], dance: ['Female_Clapping', 'Man_Clapping', 'Wave'],
+  juggle: ['Interact', 'Female_Clapping', 'Man_Clapping'], signal: ['Wave', 'Female_Clapping', 'Man_Clapping'],
+  dodge: ['Roll', 'Female_Jump', 'Man_Jump'], sit: ['Female_Sitting', 'Man_Sitting'], cheer: ['Female_Jump', 'Man_Jump', 'Wave'],
+};
+
+// A clothed, rigged person from the character pack, with the same interface as the others
+// ({ root, head, hand, extras, play(name), update(dt) }).
+class PackCharacter {
+  constructor(src, rand) {
+    // the pack is faceted (flat normals): smoothed once on the source, people match the animals
+    if (!src.smooth) { src.scene.traverse(o => { if (o.isMesh) o.geometry = smoothNormals(o.geometry.clone()); }); src.smooth = true; }
+    this.body = skeletonClone(src.scene);
+    this.body.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(this.body), k = (1.6 + rand() * 0.2) / (bb.max.y - bb.min.y || 1);
+    this.body.scale.multiplyScalar(k);
+    this.body.position.y = -bb.min.y * k;
+    this.root = new THREE.Group();
+    this.root.add(this.body);
+    // a little variety between two people from the same model: clothes shift in tone
+    const shade = 0.85 + rand() * 0.3, skin = new THREE.Color(pick(SKIN, rand));
+    this.body.traverse(o => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone();
+      o.material.flatShading = false;
+      // the game's own skin tones (some pack skins read olive or green in the field light)
+      if (/^skin$/i.test(o.material.name)) o.material.color.copy(skin);
+      else if (/skin/i.test(o.material.name)) o.material.color.copy(skin).multiplyScalar(0.8);
+      else if (!/face|eye|hair/i.test(o.material.name)) o.material.color.multiplyScalar(shade);
+      o.castShadow = false; o.frustumCulled = false;
+    });
+    // one shadow caster per person: the biggest part (packs split head, body, legs and feet)
+    let big = null;
+    this.body.traverse(o => { if (o.isSkinnedMesh && (!big || o.geometry.attributes.position.count > big.geometry.attributes.position.count)) big = o; });
+    if (big) big.castShadow = true;
+    const holder = (bone, up = 0) => {
+      if (!bone) return null;
+      bone.updateMatrixWorld(true);
+      const ws = new THREE.Vector3(); bone.getWorldScale(ws);
+      const g = new THREE.Group(); g.scale.setScalar(k / (ws.y || 1)); g.position.y = up / (ws.y || 1) * k;
+      bone.add(g);
+      return g;
+    };
+    this.head = holder(this.body.getObjectByName('Head'), 0.12) || new THREE.Group();
+    this.hand = holder(this.body.getObjectByName('Wrist.R') || this.body.getObjectByName('Palm.R'));
+    this.clips = src.clips;
+    this.mixer = new THREE.AnimationMixer(this.body);
+    this.mixer.timeScale = 0.9 + rand() * 0.2; // not everyone in step
+    this.current = null;
+    this.extras = new THREE.Group();
+    this.root.add(this.extras);
+  }
+  play(name) {
+    if (this.name === name) return;
+    this.name = name;
+    let clip = null;
+    for (const a of PACK_CLIPS[name] || [name]) if ((clip = this.clips.get(a))) break;
+    if (!clip) return;
+    const action = this.mixer.clipAction(clip);
+    action.reset().play();
+    action.timeScale = name === 'drunk' ? 0.6 : 1;
+    if (this.current && this.current !== action) { action.fadeIn(0.2); this.current.fadeOut(0.2); }
+    if (name === 'dodge') { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+    this.current = action;
+  }
+  update(dt) { this.mixer.update(dt); }
+}
+
 export function createCharacter(role, rand, opts = {}) {
   let c;
-  if (lib.bases.length) {
+  const pack = (PACK_ROLES[role] || []).filter(n => lib.people.has(n));
+  if (pack.length) {
+    c = new PackCharacter(lib.people.get(pick(pack, rand)), rand);
+    c.pack = true;
+  } else if (lib.bases.length) {
     const outfit = role === 'police' ? { shirt: 0x5d6f86, pants: 0x1b2a4a, shoe: 0x111111, sleeves: 'tshirt', long: true }
       : role === 'worker' ? { shirt: 0xff7a1a, pants: 0x2b3f63, sleeves: 'tshirt', long: true }
       : role === 'reveler' ? { shirt: pick([0xffd23f, 0x1f8a4c, 0xe63946], rand), sleeves: 'regata' }
@@ -341,7 +427,7 @@ function addAccessory(c, role, rand, opts) {
     if (product === 'water') { item = coolerBox(); }
     else if (product === 'biscoito') { item = new THREE.Group(); for (let i = 0; i < 5; i++) { const b = box(0.12, 0.25, 0.06, i % 2 ? 0x2f6fb5 : 0xf2f2f2); b.position.set(-0.24 + i * 0.12, 0, 0); item.add(b); } }
     else { item = new THREE.Group(); for (let i = 0; i < 6; i++) { const w = box(0.03, 0.4, 0.03, [0xffffff, 0x111111, 0xff3366][i % 3]); w.position.set(-0.15 + i * 0.06, 0, 0); item.add(w); } }
-    if (c.hand) { item.scale.setScalar(0.8); item.position.set(0, -0.18, 0.06); c.hand.add(item); }
+    if (c.hand) { item.scale.setScalar(c.pack ? 0.5 : 0.8); item.position.set(0, c.pack ? -0.1 : -0.18, 0.06); c.hand.add(item); }
     else { item.position.set(0.3, 1.25, 0.3); ex.add(item); }
     ex.userData.product = product;
   } else if (role === 'performer' && opts.kind !== 'dancer') {

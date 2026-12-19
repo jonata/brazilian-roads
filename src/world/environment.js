@@ -63,6 +63,12 @@ export class Environment {
     this.headlight = new THREE.SpotLight(0xfff2cc, this.night ? 50 : 0, 75, 0.6, 0.6, 1.6);
     this.headlight.castShadow = false;
     scene.add(this.headlight, this.headlight.target);
+    // at night a soft cool fill rides with the camera onto the player's car, the way a chase
+    // camera's crew light would: the car stays the most readable thing on screen
+    if (this.night) {
+      this.carFill = new THREE.SpotLight(0xbfd0ff, 14, 22, 0.3, 0.9, 1.4);
+      scene.add(this.carFill, this.carFill.target);
+    }
 
     // rain
     this.rainOn = Math.random() < route.weather.rainChance;

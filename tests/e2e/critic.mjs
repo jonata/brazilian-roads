@@ -38,10 +38,11 @@ const browser = await pw.chromium.launch({ executablePath: process.env.CHROME ||
 const ctx = await browser.newContext(mobile ? { ...pw.devices[opt('portrait') ? 'Pixel 7' : 'Pixel 7 landscape'] } : { viewport: { width: 1280, height: 720 } });
 const page = await ctx.newPage();
 const errors = [];
-page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+page.on('pageerror', e => errors.push('pageerror: ' + e.message + (process.env.STACK ? ' @ ' + (e.stack || '').split('\n').filter(l => !l.includes('wasm://')).slice(1, 8).join(' | ') : '')));
 page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text().slice(0, 300)); });
 // aborted requests are the browser dropping loads when the shot ends, not failures
 page.on('requestfailed', r => { const why = r.failure()?.errorText || ''; if (!/ERR_ABORTED/.test(why)) errors.push('requestfailed: ' + r.url() + ' ' + why); });
+if (process.env.STACK) await page.addInitScript(() => { Error.stackTraceLimit = 200; });
 await page.addInitScript(([q, l]) => localStorage.setItem('edb.settings', JSON.stringify({ quality: q, lang: l, music: 0 })), [quality, lang]);
 await page.goto(process.env.URL || 'http://localhost:5177/');
 await page.waitForSelector('.main-menu', { timeout: 120000 });

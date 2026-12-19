@@ -173,6 +173,44 @@
       "file": "assets/animals/horse.glb"
     }
   },
+  "people": [
+    {
+      "name": "casual_man",
+      "file": "assets/people/casual_man.glb"
+    },
+    {
+      "name": "casual_woman",
+      "file": "assets/people/casual_woman.glb"
+    },
+    {
+      "name": "farmer",
+      "file": "assets/people/farmer.glb"
+    },
+    {
+      "name": "man",
+      "file": "assets/people/man.glb"
+    },
+    {
+      "name": "punk",
+      "file": "assets/people/punk.glb"
+    },
+    {
+      "name": "woman",
+      "file": "assets/people/woman.glb"
+    },
+    {
+      "name": "woman_dress",
+      "file": "assets/people/woman_dress.glb"
+    },
+    {
+      "name": "worker_a",
+      "file": "assets/people/worker_a.glb"
+    },
+    {
+      "name": "worker_b",
+      "file": "assets/people/worker_b.glb"
+    }
+  ],
   "credits": [
     {
       "asset": "Banana Plant (prop)",
@@ -430,6 +468,60 @@
       "asset": "Horse (Ultimate Animated Animals)",
       "author": "Quaternius",
       "url": "https://poly.pizza/m/qvTrSG9pZF",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Casual Character (Ultimate Animated Character Pack)",
+      "author": "Quaternius",
+      "url": "https://poly.pizza/m/kZ3DmIoGip",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Woman Casual (Ultimate Animated Character Pack)",
+      "author": "Quaternius",
+      "url": "https://poly.pizza/m/jpKRgGDxhk",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Farmer (Ultimate Animated Character Pack)",
+      "author": "Quaternius",
+      "url": "https://poly.pizza/m/7pn3R6hPvE",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Man (Ultimate Animated Character Pack)",
+      "author": "Quaternius",
+      "url": "https://poly.pizza/m/HMnuH5geEG",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Punk (Ultimate Animated Character Pack)",
+      "author": "Quaternius",
+      "url": "https://poly.pizza/m/djXoqejw6w",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Woman (Ultimate Animated Character Pack)",
+      "author": "Quaternius",
+      "url": "https://poly.pizza/m/AQsd9ngvKU",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Woman in Dress (Ultimate Animated Character Pack)",
+      "author": "Quaternius",
+      "url": "https://poly.pizza/m/zMyPlQXBzq",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Worker (Ultimate Animated Character Pack)",
+      "author": "Quaternius",
+      "url": "https://poly.pizza/m/Yg2bQZO6Hj",
+      "license": "CC0 1.0"
+    },
+    {
+      "asset": "Worker (Ultimate Animated Character Pack)",
+      "author": "Quaternius",
+      "url": "https://poly.pizza/m/E8079Ahx7k",
       "license": "CC0 1.0"
     }
   ]

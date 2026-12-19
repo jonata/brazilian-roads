@@ -245,7 +245,7 @@ export class Menus {
           </div>
           <div class="ranking">
             <div class="inv-title"><i class="flag"></i>${s.ranking}</div>
-            <ol>${res.rows.map(r => `<li class="${r.isPlayer ? 'me' : ''}"><span>${r.isPlayer ? s.you : r.name}<small>${r.vehicle}</small></span><b>${r.damage.toFixed(1)}%${r.estimated ? '*' : ''}</b><em>${r.towed ? s.dnf : fmtTime(r.time)}</em></li>`).join('')}</ol>
+            <ol>${res.rows.map(r => `<li class="${r.isPlayer ? 'me' : ''}"><span>${r.isPlayer ? s.you : r.name}<small>${r.vehicle}</small></span><b>${r.damage.toFixed(1)}%${r.estimated ? '*' : ''}</b><em>${r.towed ? s.dnf : r.estimated && !r.isPlayer ? '—' : fmtTime(r.time)}</em></li>`).join('')}</ol>
             <div class="small">${this.lang === 'en' ? '* still on the road: estimated' : '* ainda na estrada: estimado'}</div>
           </div>
         </div>

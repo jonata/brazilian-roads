@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import * as P from './props.js';
+import { smoothNormals } from '../gfx/bake.js';
 import { floraCard } from './flora.js';
 import { naturalTree } from './trees.js';
 
@@ -17,26 +18,6 @@ import { signTexture } from '../gfx/textures.js';
 
 const ANIMALS = { cow: P.cow, horse: P.horse, donkey: P.donkey, goat: P.goat, capybara: P.capybara, dog: () => P.dog(true) };
 const ANIMAL_SIZE = { cow: [0.45, 0.6, 0.95], horse: [0.35, 0.8, 0.9], donkey: [0.3, 0.55, 0.65], goat: [0.2, 0.4, 0.45], capybara: [0.3, 0.3, 0.55], dog: [0.35, 0.2, 0.2] };
-// Normals averaged over every face that shares a position (the topology stays as it is, so
-// quantised, interleaved and skinning attributes are untouched).
-function smoothNormals(geo) {
-  const pos = geo.attributes.position, n = pos.count, idx = geo.index;
-  const key = i => `${Math.round(pos.getX(i) * 1e3)},${Math.round(pos.getY(i) * 1e3)},${Math.round(pos.getZ(i) * 1e3)}`;
-  const keys = Array.from({ length: n }, (_, i) => key(i)), sum = new Map();
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  const tris = idx ? idx.count / 3 : n / 3;
-  for (let t = 0; t < tris; t++) {
-    const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
-    a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2);
-    const fn = c.sub(b).cross(a.sub(b)); // area-weighted
-    for (const i of [i0, i1, i2]) { const s = sum.get(keys[i]); if (s) s.add(fn); else sum.set(keys[i], fn.clone()); }
-  }
-  const out = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { const v = sum.get(keys[i]).clone().normalize(); out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z; }
-  geo.setAttribute('normal', new THREE.BufferAttribute(out, 3));
-  return geo;
-}
-
 // head height of the rigged models, metres
 const RIGGED_HEIGHT = { horse: 2.15, donkey: 1.65, dog: 0.72 };
 const ANIMAL_SOUND = { cow: 'MUUU!', horse: 'IIIRRÍ!', donkey: 'IÓÓ-IÓÓ!', goat: 'MÉÉÉ!', capybara: '...', dog: 'au?' };
@@ -119,7 +100,7 @@ export class Obstacles {
         fi.rotation.set(Math.cos(ph * Math.PI * 2) * 1.2, a, 0);
       });
       const sign = P.signPost(this.lang === 'en' ? 'NO FISHING' : 'PROIBIDO PESCAR', { bg: '#c1121f', w: 1.4, h: 0.6, poleH: 0.9 });
-      this.addStatic(sign, f.z, f.u + (f.u > 0 ? -f.r - 0.4 : f.r + 0.4));
+      this.addStatic(sign, f.z, (f.u >= 0 ? 1 : -1) * (ROAD_HALF + 0.9)); // on the verge, never in the lane
     }
     if (s.type === 'pothole_banana') {
       const b = this.glbModel('banana', { height: 3.2 }) || naturalTree('banana', 1);
@@ -170,6 +151,7 @@ export class Obstacles {
   }
 
   dynamicProp(mesh, pos, desc, mass, info) {
+    if (![pos.x, pos.y, pos.z].every(Number.isFinite)) return; // a NaN body would crash the physics step
     const body = this.world.createRigidBody(this.R.RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y, pos.z).setLinearDamping(0.3).setAngularDamping(0.4));
     const c = this.world.createCollider(desc.setMass(mass).setFriction(0.8).setCollisionGroups(groups(GROUP_DEBRIS, 0xfffe)).setActiveEvents(this.R.ActiveEvents.COLLISION_EVENTS), body);
     this.byCollider.set(c.handle, info);
@@ -201,7 +183,8 @@ export class Obstacles {
   }
 
   buildTruck(e, s) {
-    const side = s.side;
+    // mix spawns carry no side: without one every position below was NaN, and NaN bodies crash Rapier
+    const side = s.side || (this.rnd() < 0.5 ? -1 : 1);
     const cargo = this.rnd() < 0.5 ? 'melon' : 'beer';
     // the imported box truck lying on its side when there is one, the procedural one otherwise
     const box = this.glbModel('boxtruck', { length: 7 });

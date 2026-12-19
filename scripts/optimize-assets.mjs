@@ -8,6 +8,7 @@
 //                        (drunk_walk.fbx, walking.fbx, waving.fbx, dancing.fbx, juggling.fbx, ...),
 //                        or a library file holding many named clips (all of them are registered)
 //   assets/animals/      rigged animals (GLB): kept skinned, with their Walk/Idle/Eating/Death clips
+//   assets/people/       clothed rigged people (GLB) with their own clips
 //   <file>.credits.json  optional sidecar: { "author", "url", "license", "title" } — shown in the
 //                        credits; vehicles may add "yaw" (degrees) when the model faces backwards,
 //                        "maxTris" (triangle budget: 35k cars, 5k scenery by default),
@@ -239,7 +240,7 @@ async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshe
     for (const m of doc.getRoot().listMeshes()) m.dispose();
   }
   // only the named clips (animal packs ship each one twice, plus attacks and jumps)
-  if (clips) for (const a of doc.getRoot().listAnimations()) if (!clips.includes(a.getName())) a.dispose();
+  if (clips) for (const a of doc.getRoot().listAnimations()) if (!clips.includes(a.getName().replace(/^.*\|/, ''))) a.dispose();
   const tex = which('toktx') ? null : textureCompress({ targetFormat: 'webp', resize: [maxTex, maxTex] });
   await doc.transform(
     ...(rotate ? [rotateRoot(rotate)] : []),
@@ -270,8 +271,8 @@ async function main() {
   await MeshoptEncoder.ready;
   await MeshoptSimplifier.ready;
   await MeshoptDecoder.ready;
-  for (const d of ['vehicles', 'props', 'characters', 'animations', 'animals']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
-  const manifest = { vehicles: {}, props: {}, characters: [], animations: [], animals: {}, credits: [] };
+  for (const d of ['vehicles', 'props', 'characters', 'animations', 'animals', 'people']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
+  const manifest = { vehicles: {}, props: {}, characters: [], animations: [], animals: {}, people: [], credits: [] };
   const missing = [];
   const kb = n => (n / 1024).toFixed(0) + ' KB';
 
@@ -316,6 +317,22 @@ async function main() {
     try {
       const size = await optimize(f, path.join(ROOT, 'public', rel), { maxTex: 256, clips: ['Walk', 'Idle', 'Eating', 'Death'] });
       manifest.animals[name] = { file: rel };
+      console.log(`✓ ${path.basename(f)} → ${rel} (${kb(size)})`);
+      const c = credits(f);
+      manifest.credits.push({ asset: c?.title || path.basename(f), author: c?.author || '?', url: c?.url || '', license: c?.license || '?' });
+    } catch (e) { console.warn(`✗ ${path.basename(f)}: ${e.message}`); }
+  }
+
+  // clothed, rigged people with their own clips (two skeleton families: CharacterArmature and
+  // HumanArmature); only the clips the game plays are kept
+  const PEOPLE_CLIPS = ['Idle', 'Idle_Neutral', 'Walk', 'Run', 'Wave', 'Interact', 'Roll', 'HitRecieve',
+    'Man_Idle', 'Man_Walk', 'Man_Clapping', 'Man_Sitting', 'Man_Jump', 'Man_Standing',
+    'Female_Idle', 'Female_Walk', 'Female_Clapping', 'Female_Sitting', 'Female_Jump', 'Female_Standing'];
+  for (const f of list(path.join(SRC, 'people'), ['.glb'])) {
+    const name = path.basename(f, '.glb').toLowerCase(), rel = `assets/people/${name}.glb`;
+    try {
+      const size = await optimize(f, path.join(ROOT, 'public', rel), { maxTex: 256, clips: PEOPLE_CLIPS });
+      manifest.people.push({ name, file: rel });
       console.log(`✓ ${path.basename(f)} → ${rel} (${kb(size)})`);
       const c = credits(f);
       manifest.credits.push({ asset: c?.title || path.basename(f), author: c?.author || '?', url: c?.url || '', license: c?.license || '?' });
