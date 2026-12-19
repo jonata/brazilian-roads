@@ -187,10 +187,10 @@ export class Menus {
     this.render(`
       <div class="panel-screen wide">
         <h2>${s.credits}</h2>
-        <table class="table credits">
+        <div class="credit-list"><table class="table credits">
           <tr><th>Asset</th><th>Autor</th><th>Licença</th></tr>
           ${all.map(c => `<tr><td>${c.url?.startsWith('http') ? `<a href="${c.url}" target="_blank" rel="noopener">${c.asset}</a>` : c.asset}</td><td>${c.author}</td><td>${c.license}</td></tr>`).join('')}
-        </table>
+        </table></div>
         <p class="small">${this.lang === 'en' ? 'A satire. No real brands, people or potholes were harmed.' : 'Uma sátira. Nenhuma marca, pessoa ou buraco real foi ferido.'}</p>
         <div class="row"><button data-go="main">${s.back}</button></div>
       </div>`, 'menu-panel');

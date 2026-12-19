@@ -523,7 +523,7 @@ function potholeDecals(group, terrain) {
         float grain = texture2D(tNoise, vLocal * 9.0 + vHole.z).r;
         vec3 gravel = mix(vec3(dot(dirtC.rgb, vec3(0.33))), dirtC.rgb, 0.35) * vec3(0.52, 0.47, 0.42) * (0.7 + grain * 0.6);
         vec3 inner = gravel * mix(1.0, 0.5, smoothstep(0.6, 0.0, d));                     // darker deep down
-        mud = 1.0 - smoothstep(0.28 + wob * 0.12, 0.4 + wob * 0.12, d);
+        mud = smoothstep(0.45, 0.7, vHole.y) * (1.0 - smoothstep(0.28 + wob * 0.12, 0.4 + wob * 0.12, d));
         inner = mix(inner, vec3(0.045, 0.034, 0.024), mud * 0.9);
         vec3 lip = vec3(0.03, 0.029, 0.03) * (0.8 + wob * 0.5);
         vec3 cut = vec3(0.1, 0.092, 0.082) * (0.75 + grain * 0.5);

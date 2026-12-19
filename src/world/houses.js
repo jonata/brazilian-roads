@@ -64,7 +64,7 @@ function kitMaterials(kind) {
   return mats.get(kind);
 }
 function sharedMaterials() {
-  return (shared ||= { roof: new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.85 }), tankMat: new THREE.MeshStandardMaterial({ color: 0x1f5fa8, roughness: 0.5 }) });
+  return (shared ||= { roof: new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.85 }), tankMat: new THREE.MeshStandardMaterial({ color: 0x1f5fa8, roughness: 0.5 }), plinth: new THREE.MeshStandardMaterial({ color: 0x8f8a80, roughness: 0.95 }) });
 }
 
 // A building model: front facade on +z, base at y = 0, centred. `tank` adds the water tank.
@@ -76,6 +76,8 @@ export function houseKit(kind, tank = false) {
   // track's merge pass can put every house of a stretch of road in a few draw calls
   const { facade, side } = kitMaterials(kind), { roof, tankMat } = sharedMaterials();
   const g = new THREE.Group();
+  // a rendered concrete plinth under the walls: on a slope the ground meets it, not empty air
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, 1.5, D + 0.3), sharedMaterials().plinth); plinth.position.y = -0.62; g.add(plinth);
   // walls: front (photo), back and sides (the side strip, tiled)
   const front = new THREE.Mesh(new THREE.PlaneGeometry(W, H), facade); front.position.set(0, H / 2, D / 2); g.add(front);
   const sideGeo = (w) => { const p = new THREE.PlaneGeometry(w, H); const uv = p.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * w / 1.6); return p; };
@@ -189,6 +191,7 @@ export function sobrado(variant = 0, floors = 3) {
   for (let i = 0; i < uv.count; i++) uv.setXY(i, (variant + uv.getX(i)) / 4, vmin + uv.getY(i) * (1 - vmin));
   const f = new THREE.Mesh(front, sobradoMats.facade); f.position.set(0, H / 2, D / 2); g.add(f);
   const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), sobradoMats.wall); body.position.set(0, H / 2, -0.01); g.add(body);
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.05, 1.5, D + 0.2), sharedMaterials().plinth); plinth.position.set(0, -0.62, 0); g.add(plinth);
   const parapet = new THREE.Mesh(new THREE.BoxGeometry(W + 0.2, 0.6, 0.35), sobradoMats.wall); parapet.position.set(0, H + 0.3, D / 2 - 0.1); g.add(parapet);
   // iron balconies in front of the upper windows
   for (let fl = 1; fl < floors; fl++) {

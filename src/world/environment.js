@@ -78,12 +78,12 @@ export class Environment {
     this.dryWet = this.night ? 0.3 : 0;
     this.wetness = this.rainOn ? 1 : this.dryWet;
     surfaceUniforms.uWet.value = this.wetness;
-    const n = quality.rainDrops;
+    const n = Math.round(quality.rainDrops * 1.4); // a tropical downpour, not a drizzle
     const rg = new THREE.BufferGeometry();
     this.rainPos = new Float32Array(n * 6);
     for (let i = 0; i < n; i++) this.resetDrop(i, true);
     rg.setAttribute('position', new THREE.BufferAttribute(this.rainPos, 3));
-    this.rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: this.night ? 0x5a6470 : 0xaabbcc, transparent: true, opacity: 0.45 }));
+    this.rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: this.night ? 0x6a7480 : 0xbccad6, transparent: true, opacity: 0.6 }));
     this.rain.frustumCulled = false;
     this.rain.visible = this.rainOn;
     scene.add(this.rain);
@@ -92,8 +92,8 @@ export class Environment {
   }
 
   resetDrop(i, initial) {
-    const x = (Math.random() - 0.5) * 50, z = (Math.random() - 0.5) * 50, y = initial ? Math.random() * 25 : 25;
-    this.rainPos.set([x, y, z, x + 0.05, y - 0.7, z + 0.15], i * 6);
+    const x = (Math.random() - 0.5) * 40, z = (Math.random() - 0.5) * 40, y = initial ? Math.random() * 25 : 25;
+    this.rainPos.set([x, y, z, x + 0.06, y - 1.1, z + 0.2], i * 6);
   }
 
   // Random weather: sudden tropical rain, fog banks. Returns an announcement or null.

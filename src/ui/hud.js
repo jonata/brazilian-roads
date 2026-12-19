@@ -38,6 +38,7 @@ export class HUD {
         </div>
         <div class="panel timer-panel">
           <div class="time" id="h-time">00:00.0</div>
+          <div class="pos-chip" id="h-pos"></div>
           <div class="limit">${s.limit} <span id="h-limit">${fmtTime(race.route.timeLimit)}</span></div>
           <div class="progress" id="h-prog"></div>
           <div class="gps" id="h-gps"></div>
@@ -112,6 +113,9 @@ export class HUD {
     if (this.rankT <= 0) {
       this.rankT = 0.3;
       const sorted = [...race.vehicles].sort((a, b) => a.damage - b.damage || b.z - a.z);
+      // phones hide the standings panel: the timer carries a compact position chip instead
+      const me = sorted.findIndex(v => v.isPlayer) + 1;
+      if (this.posEl ||= this.el('h-pos')) this.posEl.textContent = `${me}º/${sorted.length}`;
       this.rank.innerHTML = sorted.map(v => `<li class="${v.isPlayer ? 'me' : ''}"><span>${v.isPlayer ? this.s.you : v.name}</span><b>${v.damage.toFixed(1)}%</b>${v.finished ? ' 🏁' : ''}</li>`).join('');
     }
     // floaters follow their world position, and stay clear of an event banner on screen
