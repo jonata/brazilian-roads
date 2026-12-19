@@ -144,8 +144,9 @@ export class Post {
       this.prevVP.copy(vp);
     }
     if (this.bloom) {
-      this.bloom.strength = night ? 0.75 : 0.22;
-      this.bloom.threshold = night ? 0.75 : 1.1;
+      // by day only real light sources bloom (the low dusk sun on a roof rack is not one)
+      this.bloom.strength = night ? 0.55 : 0.18;
+      this.bloom.threshold = night ? 1.05 : 1.8;
     }
     this.grade.uniforms.time.value = this.t;
     this.grade.uniforms.flash.value = flash;

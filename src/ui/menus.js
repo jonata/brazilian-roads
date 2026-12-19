@@ -226,7 +226,7 @@ export class Menus {
           <div class="medal p${Math.min(pos, 4)}">${res.towed ? '✕' : pos + 'º'}</div>
           <div>
             <h2>${res.towed ? s.dnf : s.finish} ${pos}º</h2>
-            <div class="res-sub">${res.route.name} · ${res.vehicle.name} · ${fmtTime(res.time)} · ${s.damage} ${res.damage.toFixed(1)}%</div>
+            <div class="res-sub">${res.route.name} · ${res.vehicle.name} · ${fmtTime(res.rows.find(r => r.isPlayer)?.time ?? res.time)} · ${s.damage} ${res.damage.toFixed(1)}%</div>
             ${isRecord ? `<div class="record">★ ${s.newRecord}</div>` : ''}
           </div>
         </div>

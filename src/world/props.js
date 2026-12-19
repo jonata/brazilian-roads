@@ -3,6 +3,7 @@
 // in through assets.js loadProps and bake.js scatterGLB.
 import * as THREE from 'three';
 import { mergePlain } from '../gfx/bake.js';
+import { floraCard } from './flora.js';
 import { signTexture, warningTexture } from '../gfx/textures.js';
 
 const mats = new Map();
@@ -217,15 +218,67 @@ export function donkey() {
   for (const x of [-0.08, 0.08]) at(box(0.06, 0.35, 0.06, 0x8d8478), x, 0.3, 0, g.userData.head);
   return g;
 }
+// Rounded animals (no boxes): an ellipsoid body, a head with a muzzle, capsule legs on pivots the
+// obstacle code swings, and the same userData (head, legs, tail) as the boxy quadruped.
+function blob(rx, ry, rz, color, opts) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), mat(color, { roughness: 0.95, flatShading: false, ...opts }));
+  m.scale.set(rx, ry, rz);
+  m.castShadow = true;
+  return m;
+}
+function softQuad({ body, color, belly = color, head, muzzle, legLen, legR, legColor = color }) {
+  const g = new THREE.Group();
+  const [bw, bh, bl] = body, by = legLen + bh * 0.42;
+  at(blob(bw / 2, bh / 2, bl / 2, color), 0, by, 0, g);
+  at(blob(bw * 0.42, bh * 0.3, bl * 0.4, belly), 0, by - bh * 0.18, 0, g);
+  const headG = new THREE.Group();
+  at(headG, 0, by + bh * 0.18, bl / 2 - 0.02, g);
+  at(blob(head[0] / 2, head[1] / 2, head[2] / 2, color), 0, 0, head[2] * 0.3, headG);
+  at(blob(muzzle[0] / 2, muzzle[1] / 2, muzzle[2] / 2, color), 0, -head[1] * 0.12, head[2] * 0.62, headG);
+  for (const sx of [-1, 1]) {
+    const eye = at(blob(0.022, 0.022, 0.022, 0x111111, { roughness: 0.2 }), sx * head[0] * 0.36, head[1] * 0.16, head[2] * 0.46, headG);
+    eye.castShadow = false;
+  }
+  g.userData.head = headG;
+  const legs = [];
+  for (const [x, z] of [[bw / 2 - legR * 1.4, bl / 2 - 0.14], [-bw / 2 + legR * 1.4, bl / 2 - 0.14], [bw / 2 - legR * 1.4, -bl / 2 + 0.14], [-bw / 2 + legR * 1.4, -bl / 2 + 0.14]]) {
+    const pivot = new THREE.Group();
+    at(pivot, x, legLen + 0.06, z, g);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(legR, legLen - legR, 4, 8), mat(legColor, { roughness: 0.95, flatShading: false }));
+    leg.position.y = -legLen / 2; leg.castShadow = true;
+    pivot.add(leg);
+    legs.push(pivot);
+  }
+  g.userData.legs = legs;
+  return g;
+}
+
 export function goat() {
-  const g = quadruped({ body: [0.35, 0.4, 0.8], bodyColor: 0xe6dfd2, spots: 0x6b5a48, head: [0.2, 0.25, 0.35], legLen: 0.45, neck: 0.2 });
-  for (const x of [-0.06, 0.06]) at(cone(0.03, 0.2, 0x555555, 4), x, 0.2, -0.05, g.userData.head).rotation.x = -0.6;
+  const g = softQuad({ body: [0.36, 0.42, 0.78], color: 0xe9e2d4, belly: 0xd8cdb8, head: [0.2, 0.24, 0.32], muzzle: [0.13, 0.13, 0.16], legLen: 0.46, legR: 0.045, legColor: 0x6b5a48 });
+  const h = g.userData.head;
+  h.position.y += 0.18; // goats hold their heads up
+  for (const sx of [-1, 1]) {
+    const horn = at(new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.022, 6, 10, Math.PI * 0.9), mat(0x4a4038, { roughness: 0.7 })), sx * 0.06, 0.12, -0.02, h);
+    horn.rotation.set(0, Math.PI / 2, -0.4);
+    const ear = at(blob(0.07, 0.025, 0.035, 0xd8cdb8), sx * 0.13, 0.05, 0.02, h);
+    ear.rotation.z = sx * -0.5;
+  }
+  at(new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.12, 6), mat(0x8a7a66)), 0, -0.16, 0.2, h).rotation.x = Math.PI; // beard
+  const tail = at(blob(0.03, 0.08, 0.03, 0xe9e2d4), 0, 0.46 + 0.42 * 0.7, -0.4, g);
+  tail.rotation.x = -0.6;
+  g.userData.tail = tail;
   return g;
 }
 export function capybara() {
-  const g = quadruped({ body: [0.55, 0.5, 1.0], bodyColor: 0x9a6b44, head: [0.35, 0.38, 0.45], legLen: 0.25, tail: false });
-  g.userData.head.position.y -= 0.12;
-  at(box(0.2, 0.04, 0.2, 0xffa63d), 0, 0.22, 0, g.userData.head).rotation.y = 0.3; // orange on its head: very capybara
+  // a barrel with a big blunt square-ish head, no visible neck, tiny ears and short legs
+  const g = softQuad({ body: [0.6, 0.55, 1.05], color: 0x8a5d3b, belly: 0x9c7150, head: [0.34, 0.38, 0.46], muzzle: [0.3, 0.28, 0.2], legLen: 0.24, legR: 0.07, legColor: 0x6e4a2f });
+  const h = g.userData.head;
+  h.position.y -= 0.04;
+  for (const sx of [-1, 1]) {
+    at(blob(0.045, 0.04, 0.025, 0x5a3c26), sx * 0.12, 0.17, 0.02, h);
+    const nostril = at(blob(0.018, 0.012, 0.01, 0x241a12), sx * 0.05, -0.02, 0.4, h);
+    nostril.castShadow = false;
+  }
   return g;
 }
 export function dog(sleeping = true) {
@@ -242,7 +295,14 @@ export function fallenTree(len = 6) {
   const g = new THREE.Group();
   const log = at(cyl(0.35, 0.45, len, 0x6b4f33, 8), 0, 0.4, 0, g);
   log.rotation.z = Math.PI / 2;
-  for (let i = 0; i < 3; i++) at(sphere(1, 0x3a7d32, 6), len / 2 - i * 0.8, 0.9, (Math.random() - 0.5), g);
+  // the crown is photo foliage (the same cards as the roadside trees), tipped over with the trunk
+  for (let i = 0; i < 2; i++) {
+    const crown = floraCard(i ? 'shrub' : 'mango').clone();
+    crown.scale.setScalar(i ? 2.2 : 4.5);
+    crown.rotation.set(0, i * 1.2, -Math.PI / 2 + 0.25);
+    crown.position.set(len / 2 - 0.3 - i * 0.9, 0.5 + i * 0.2, (i - 0.5) * 0.6);
+    g.add(crown);
+  }
   return g;
 }
 
@@ -296,9 +356,29 @@ export function overturnedTruck(cargo = 'melon') {
 export function melon() { const m = sphere(0.28, 0x2f8a3b, 8); m.scale.set(1, 0.85, 1.25); return m; }
 export function beerCrate() { return box(0.45, 0.3, 0.32, 0xf2c230); }
 
+// The cart alone (planks, sides, two spoked wheels and shafts), for a rigged animal to pull.
+export function cartBody() {
+  const g = new THREE.Group();
+  const wood = 0x8b6a45, dark = 0x5e452c;
+  for (let i = 0; i < 6; i++) at(box(0.24, 0.06, 2.0, i % 2 ? wood : 0x977550, { roughness: 0.9 }), -0.62 + i * 0.25, 0.85, 0, g);
+  for (const x of [-0.78, 0.78]) for (let k = 0; k < 2; k++) at(box(0.05, 0.14, 2.0, dark), x, 1.0 + k * 0.2, 0, g);
+  at(box(1.6, 0.34, 0.05, dark), 0, 1.07, -1.0, g);
+  for (const x of [-0.92, 0.92]) {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.045, 6, 18), mat(0x4a3520, { roughness: 0.9 }));
+    rim.rotation.y = Math.PI / 2; rim.position.set(x, 0.56, -0.15); g.add(rim);
+    for (let k = 0; k < 6; k++) { const sp = box(0.04, 1.05, 0.04, dark); sp.rotation.x = (k / 6) * Math.PI; sp.position.set(x, 0.56, -0.15); g.add(sp); }
+    at(cyl(0.08, 0.08, 0.12, 0x3a2a18, 8), x, 0.56, -0.15, g).rotation.z = Math.PI / 2;
+  }
+  for (const x of [-0.42, 0.42]) { const sh = at(box(0.06, 0.06, 2.2, dark), x, 0.95, 1.9, g); sh.rotation.x = 0.12; }
+  // a sack load: melons and a crate
+  at(box(0.6, 0.35, 0.45, 0xb08a52), -0.3, 1.06, -0.4, g);
+  return mergePlain(g);
+}
+
 export function cart() {
   const g = new THREE.Group();
   const h = horse(0x6e4a2a);
+  h.userData.keep = true;
   h.position.z = 2.2; g.add(h);
   g.userData.legs = h.userData.legs;
   at(box(1.5, 0.15, 2, 0x8b6a45), 0, 0.8, 0, g);
@@ -313,16 +393,37 @@ export function cart() {
   return mergePlain(g);
 }
 
+// A roadside banca: a wooden table on legs, a striped canvas awning on poles, a cardboard price
+// sign and the goods in rows.
+let awningTex = null;
+function awningTexture() {
+  if (awningTex) return awningTex;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const ctx = c.getContext('2d');
+  for (let i = 0; i < 8; i++) { ctx.fillStyle = i % 2 ? '#f4efe2' : '#d8342c'; ctx.fillRect(i * 32, 0, 32, 64); }
+  ctx.fillStyle = 'rgba(0,0,0,0.12)'; for (let y = 0; y < 64; y += 4) ctx.fillRect(0, y, 256, 1); // canvas weave
+  awningTex = new THREE.CanvasTexture(c); awningTex.colorSpace = THREE.SRGBColorSpace;
+  return awningTex;
+}
 export function stall(kind = 'water') {
   const g = new THREE.Group();
-  at(box(1.6, 0.9, 0.8, 0x2f6fb5), 0, 0.45, 0, g);
-  for (const x of [-0.75, 0.75]) at(cyl(0.025, 0.025, 1.4, 0xcccccc, 5), x, 1.6, 0, g);
-  const roof = at(box(1.8, 0.06, 1.1, kind === 'biscoito' ? 0xf2f2f2 : 0xe8463a), 0, 2.3, 0, g);
-  roof.material = mat(kind === 'biscoito' ? 0xf2f2f2 : 0xe8463a);
-  for (let i = 0; i < 8; i++) {
-    const item = kind === 'biscoito' ? box(0.18, 0.28, 0.08, i % 2 ? 0x2f6fb5 : 0xf2f2f2) : cyl(0.05, 0.05, 0.25, 0x9fd8f5, 6, { transparent: true, opacity: 0.8 });
-    at(item, -0.6 + i * 0.17, 1.05, 0, g);
+  const wood = 0x8b6239, dark = 0x5a3c22;
+  at(box(1.7, 0.06, 0.85, wood, { roughness: 0.85 }), 0, 0.92, 0, g); // top
+  for (const x of [-0.78, 0.78]) for (const z of [-0.36, 0.36]) at(box(0.06, 0.9, 0.06, dark), x, 0.45, z, g);
+  at(box(1.6, 0.04, 0.75, dark), 0, 0.3, 0, g); // shelf
+  for (const x of [-0.82, 0.82]) at(cyl(0.022, 0.022, 2.4, 0x9a9a9a, 6), x, 1.2, -0.42, g);
+  const aw = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.1), new THREE.MeshStandardMaterial({ map: awningTexture(), side: THREE.DoubleSide, roughness: 0.9 }));
+  aw.rotation.x = -Math.PI / 2 + 0.35; aw.position.set(0, 2.28, -0.05); aw.castShadow = true; g.add(aw);
+  const valance = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.16), aw.material);
+  valance.position.set(0, 2.08, 0.46); g.add(valance);
+  // goods
+  for (let i = 0; i < 9; i++) {
+    const x = -0.68 + i * 0.17;
+    const item = kind === 'biscoito' ? box(0.14, 0.24, 0.07, [0x2f6fb5, 0xf2f2f2, 0xe8b22c][i % 3]) : cyl(0.045, 0.045, 0.24, [0x9fd8f5, 0x7cc4e8][i % 2], 8, { roughness: 0.15 });
+    at(item, x, 1.07, 0.12, g);
   }
+  at(box(0.45, 0.3, 0.32, 0x2a64c8), 0.55, 0.47, 0.05, g); // isopor on the shelf
+  at(box(0.47, 0.05, 0.34, 0xf4f4f4), 0.55, 0.64, 0.05, g);
   return mergePlain(g);
 }
 
@@ -342,14 +443,23 @@ export function et() {
 }
 
 export function ufo() {
+  // the Varginha saucer: a polished lens-shaped hull with a ring skirt, a lit glass dome, a ring of
+  // glowing rim lights and a faint tractor beam, readable as a silhouette from far away
   const g = new THREE.Group();
-  const disc = at(sphere(2.4, 0xb8c2cc, 16, { metalness: 0.8, roughness: 0.3 }), 0, 0, 0, g);
-  disc.scale.y = 0.22;
-  at(sphere(0.9, 0x88ffcc, 12, { emissive: 0x44ffaa, emissiveIntensity: 0.6, transparent: true, opacity: 0.8 }), 0, 0.4, 0, g);
-  for (let i = 0; i < 8; i++) {
-    const l = at(sphere(0.12, 0xffee66, 6, { emissive: 0xffee66, emissiveIntensity: 2 }), Math.cos(i / 8 * Math.PI * 2) * 2.1, -0.1, Math.sin(i / 8 * Math.PI * 2) * 2.1, g);
-    l.castShadow = false;
-  }
+  const hull = new THREE.Mesh(new THREE.SphereGeometry(2.6, 32, 16), new THREE.MeshStandardMaterial({ color: 0xc9d1d9, metalness: 0.9, roughness: 0.25 }));
+  hull.scale.y = 0.2; g.add(hull);
+  const skirt = new THREE.Mesh(new THREE.TorusGeometry(2.45, 0.16, 8, 40), new THREE.MeshStandardMaterial({ color: 0x5b6470, metalness: 0.8, roughness: 0.35 }));
+  skirt.rotation.x = Math.PI / 2; g.add(skirt);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(1.05, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x9effd8, emissive: 0x3cffb0, emissiveIntensity: 1.4, transparent: true, opacity: 0.85, roughness: 0.1 }));
+  dome.position.y = 0.38; g.add(dome);
+  const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.14, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.2, 1.2), toneMapped: false }), 12);
+  const m = new THREE.Matrix4();
+  for (let i = 0; i < 12; i++) lights.setMatrixAt(i, m.makeTranslation(Math.cos(i / 12 * Math.PI * 2) * 2.45, -0.05, Math.sin(i / 12 * Math.PI * 2) * 2.45));
+  g.add(lights);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 3.2, 14, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x9effd8, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  beam.position.y = -7.2; g.add(beam);
+  g.traverse(o => { if (o.isMesh) o.castShadow = false; });
+  hull.castShadow = true;
   return g;
 }
 
@@ -373,6 +483,7 @@ export function radarPole() {
   lens.rotation.x = Math.PI / 2;
   const flash = at(box(0.3, 0.12, 0.05, 0xffffff, { emissive: 0xffffff, emissiveIntensity: 0 }), 0, 4.95, 0.66, g);
   flash.material = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0 });
+  flash.userData.keep = true;
   g.userData.flash = flash;
   return mergePlain(g);
 }
@@ -392,6 +503,7 @@ export function tollBooth(width = 14) {
   const arms = [];
   for (const x of [-width / 4, width / 4]) {
     const pivot = new THREE.Group();
+    pivot.userData.keep = true;
     at(pivot, x - width / 4 + 0.9 * Math.sign(x), 1.05, -1.4, g);
     at(box(width / 2 - 1.4, 0.12, 0.12, 0xff3030), (width / 2 - 1.4) / 2 * -Math.sign(x), 0, 0, pivot);
     arms.push(pivot);
@@ -400,14 +512,76 @@ export function tollBooth(width = 14) {
   return mergePlain(g);
 }
 
+// The trio elétrico: a truck carrying a wall of speakers, a lit LED banner down each side, a
+// railed top deck and a lighting truss. Plain parts merge; the banner and grilles are textures.
+let trioTex = null;
+function trioTextures() {
+  if (trioTex) return trioTex;
+  const led = document.createElement('canvas'); led.width = 1024; led.height = 128;
+  let ctx = led.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 1024, 0);
+  ['#ff2fa0', '#ffb000', '#20e0c0', '#6a5cff', '#ff2fa0'].forEach((c, i) => grad.addColorStop(i / 4, c));
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, 1024, 128);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  for (let x = 0; x < 1024; x += 8) ctx.fillRect(x, 0, 2, 128); // LED pitch
+  for (let y = 0; y < 128; y += 8) ctx.fillRect(0, y, 1024, 2);
+  ctx.font = 'bold 86px "Bebas Neue", Impact, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 10; ctx.strokeStyle = '#1a0630'; ctx.strokeText('TRIO DO BURACO', 512, 68);
+  ctx.fillStyle = '#fff8d0'; ctx.fillText('TRIO DO BURACO', 512, 68);
+  const spk = document.createElement('canvas'); spk.width = spk.height = 256;
+  ctx = spk.getContext('2d');
+  ctx.fillStyle = '#121214'; ctx.fillRect(0, 0, 256, 256);
+  for (const [x, y, r] of [[64, 64, 52], [192, 64, 52], [64, 192, 52], [192, 192, 52]]) {
+    const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, '#3a3a40'); g.addColorStop(0.25, '#0a0a0c'); g.addColorStop(0.8, '#26262a'); g.addColorStop(1, '#050506');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  const tex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  return (trioTex = { led: tex(led), spk: tex(spk) });
+}
+
 export function trioEletrico() {
   const g = new THREE.Group();
-  at(box(3, 3, 12, 0x7a2fd0), 0, 2, 0, g);
-  for (let i = 0; i < 6; i++) at(box(0.9, 0.9, 0.3, 0x111111), (i % 2 ? 1 : -1) * 1.1, 2.4 + (i >> 1) * 0.9, 6.05, g);
-  for (let i = 0; i < 10; i++) {
-    const l = at(sphere(0.15, 0xffffff, 6, { emissive: [0xff3399, 0x33ffcc, 0xffee33][i % 3], emissiveIntensity: 2.5 }), -1.5 + (i % 2) * 3, 3.6, -5.5 + i * 1.2, g);
-    l.castShadow = false;
+  const { led, spk } = trioTextures();
+  const L = 13, W = 2.9, deck = 3.4;
+  // chassis, cab and trailer body
+  at(box(W, 0.5, L, 0x1c1c22, { metalness: 0.4, roughness: 0.6 }), 0, 0.9, 0, g);
+  const cab = at(box(W, 2.2, 2.4, 0xf2f2f0, { metalness: 0.3, roughness: 0.4 }), 0, 2.05, L / 2 - 1.2, g);
+  at(box(W - 0.3, 0.9, 0.05, 0x1a2630, { metalness: 0.2, roughness: 0.1 }), 0, 2.5, L / 2 + 0.01, g); // windshield
+  at(box(W + 0.02, 0.12, 2.42, 0xe0204a), 0, 1.5, L / 2 - 1.2, g); // stripe
+  at(box(W, deck - 1.15, L - 2.6, 0x2a1640, { roughness: 0.5 }), 0, 1.15 + (deck - 1.15) / 2, -1.3, g);
+  for (const z of [L / 2 - 1.6, -1.5, -3.2, -L / 2 + 1.4]) for (const sx of [-1, 1]) {
+    const w = at(cyl(0.52, 0.52, 0.38, 0x111111, 14, { roughness: 0.9 }), sx * (W / 2 - 0.1), 0.52, z, g);
+    w.rotation.z = Math.PI / 2;
   }
+  // speaker walls down both sides and on the back, LED banner above them
+  const spkMat = new THREE.MeshStandardMaterial({ map: spk, roughness: 0.8 });
+  const ledMat = new THREE.MeshStandardMaterial({ map: led, emissive: 0xffffff, emissiveMap: led, emissiveIntensity: 0.55, roughness: 0.4 });
+  for (const sx of [-1, 1]) {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(L - 2.8, 1.5), spkMat);
+    s.material.map.wrapS = THREE.RepeatWrapping;
+    s.geometry.attributes.uv.array.forEach((v, i, a) => { if (i % 2 === 0) a[i] = v * 6; });
+    s.position.set(sx * (W / 2 + 0.01), 1.95, -1.3); s.rotation.y = sx * Math.PI / 2; g.add(s);
+    const b = new THREE.Mesh(new THREE.PlaneGeometry(L - 2.8, 0.75), ledMat);
+    b.position.set(sx * (W / 2 + 0.02), 3.05, -1.3); b.rotation.y = sx * Math.PI / 2; g.add(b);
+  }
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.2, 2.1), spkMat);
+  back.position.set(0, 2.2, -L / 2 - 0.01); back.rotation.y = Math.PI; g.add(back);
+  // top deck: railing and a lighting truss with coloured cans
+  for (const sx of [-1, 1]) at(box(0.06, 0.06, L - 2.6, 0xc9c9c9, { metalness: 0.7, roughness: 0.3 }), sx * (W / 2 - 0.05), deck + 1.0, -1.3, g);
+  for (let z = -L / 2 + 1.4; z <= L / 2 - 3; z += 1.6) for (const sx of [-1, 1]) at(box(0.05, 1.0, 0.05, 0xc9c9c9, { metalness: 0.7, roughness: 0.3 }), sx * (W / 2 - 0.05), deck + 0.5, z, g);
+  for (const z of [-L / 2 + 1.2, L / 2 - 2.8]) {
+    for (const sx of [-1, 1]) at(box(0.18, 2.6, 0.18, 0x9a9aa2, { metalness: 0.8, roughness: 0.3 }), sx * (W / 2 - 0.1), deck + 1.3, z, g);
+    at(box(W, 0.18, 0.18, 0x9a9aa2, { metalness: 0.8, roughness: 0.3 }), 0, deck + 2.6, z, g);
+  }
+  at(box(0.18, 0.18, L - 4, 0x9a9aa2, { metalness: 0.8, roughness: 0.3 }), 0, deck + 2.6, -1.3, g);
+  const cans = [0xff2fa0, 0x20e0c0, 0xffb000, 0x6a5cff];
+  for (let i = 0; i < 8; i++) {
+    const c = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(cans[i % 4]).multiplyScalar(3), toneMapped: false }));
+    c.position.set(0, deck + 2.45, -L / 2 + 1.6 + i * 1.25);
+    g.add(c);
+  }
+  cab.castShadow = true;
   return mergePlain(g);
 }
 
@@ -435,10 +609,14 @@ export function tyreShred() {
 // A flattened gambá at the edge of the lane: cartoon-flat, no gore.
 export function roadkill() {
   const g = new THREE.Group();
-  const fur = 0x5d5148, belly = 0x8a7d70;
-  const body = sphere(0.24, fur, 10); body.scale.set(1.5, 0.22, 0.8); body.position.y = 0.04; g.add(body);
-  const head = sphere(0.1, belly, 8); head.scale.set(1.3, 0.4, 1); head.position.set(0.42, 0.03, 0.05); g.add(head);
-  const tail = cyl(0.025, 0.012, 0.5, 0x9a8d80, 5); tail.rotation.z = Math.PI / 2; tail.rotation.y = 0.5; tail.position.set(-0.55, 0.02, -0.12); g.add(tail);
+  // a gambá is grizzled grey with a white face and a bare pink tail: light enough not to read as
+  // a shadow on the asphalt
+  const fur = 0x8e8a84, belly = 0xd9d4ca;
+  const body = sphere(0.22, fur, 10); body.scale.set(1.5, 0.32, 0.8); body.position.y = 0.05; g.add(body);
+  const back = sphere(0.2, 0x3a3634, 8); back.scale.set(1.2, 0.2, 0.35); back.position.set(0, 0.09, 0); g.add(back);
+  const head = sphere(0.1, belly, 8); head.scale.set(1.4, 0.55, 1); head.position.set(0.4, 0.05, 0.05); g.add(head);
+  for (const z of [-0.05, 0.12]) { const ear = sphere(0.035, 0x2a2624, 6); ear.position.set(0.36, 0.08, z); g.add(ear); }
+  const tail = cyl(0.025, 0.012, 0.5, 0xd99a9a, 5); tail.rotation.z = Math.PI / 2; tail.rotation.y = 0.5; tail.position.set(-0.55, 0.02, -0.12); g.add(tail);
   for (const [x, z] of [[0.25, 0.22], [0.25, -0.22], [-0.2, 0.25], [-0.2, -0.25]]) { const l = box(0.06, 0.03, 0.16, fur); l.position.set(x, 0.02, z); l.rotation.y = Math.sign(z) * 0.6; g.add(l); }
   return g;
 }

@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { box, cyl, sphere, mat } from './props.js';
+import { mergePlain } from '../gfx/bake.js';
 
 const SKIN = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0x5c3a21];
 const SHIRT = [0xe63946, 0x2a9d8f, 0xf4a261, 0x457b9d, 0xffd166, 0x06d6a0, 0xef476f, 0xffffff, 0x8338ec];
@@ -121,10 +122,10 @@ class SkinnedCharacter {
     // bottoms always contrast with the top (a matching pair read as a leotard)
     let pants = outfit.pants ?? pick(PANTS, rand);
     if (outfit.pants === undefined && new THREE.Color(pants).getHSL({}).l > 0.25 === new THREE.Color(shirt).getHSL({}).l > 0.45) pants = pick([0x1d3557, 0x2b2b2b, 0x3b3b5a], rand);
-    const look = { shirt, pants, shoe: outfit.shoe ?? pick([0x2b2b2b, 0x1d3557, 0x6b4a2b, 0x8c1c13], rand), sleeves: outfit.sleeves ?? (rand() < 0.3 ? 'regata' : 'tshirt'), long: outfit.long ?? rand() < 0.35 };
+    const look = { shirt, pants, shoe: outfit.shoe ?? pick([0x2b2b2b, 0x1d3557, 0x6b4a2b, 0x3a3a3a], rand), sleeves: outfit.sleeves ?? (rand() < 0.3 ? 'regata' : 'tshirt'), long: outfit.long ?? rand() < 0.35 };
     this.body.traverse(o => {
       if (!o.isMesh) return;
-      o.castShadow = true;
+      o.castShadow = o.geometry.attributes.position.count > 3000; // the body casts, eyes and brows don't
       o.frustumCulled = false; // skinned bounds don't follow the pose
       if (o.isSkinnedMesh && o.geometry.attributes.position.count > 3000) dress(o, look); else o.material = o.material.clone();
     });
@@ -159,7 +160,6 @@ class SkinnedCharacter {
     const pickFrom = female ? ['long', 'buns', 'buzzedfemale'] : (hat ? ['buzzed'] : ['simpleparted', 'buzzed', 'long', 'buzzed']);
     const styles = [pickFrom[Math.floor(rand() * pickFrom.length)]];
     if (!female && rand() < 0.35) styles.push('beard');
-    if (!female) styles.push('eyebrows_regular');
     const color = new THREE.Color(pick([0x1b120c, 0x2a1a10, 0x3b2616, 0x5a3c22, 0x8a6a3a, 0x9a9a9a], rand));
     this.body.updateMatrixWorld(true);
     const toHead = bone.matrixWorld.clone().invert().multiply(this.body.matrixWorld);
@@ -167,7 +167,7 @@ class SkinnedCharacter {
       const src = lib.hair.get(st);
       if (!src) continue;
       const h = src.clone(true);
-      h.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.copy(color); o.castShadow = true; o.frustumCulled = false; } });
+      h.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.copy(color); o.castShadow = false; o.frustumCulled = false; } }); // hair adds nothing to a shadow but a draw call
       h.matrixAutoUpdate = false;
       h.matrix.copy(toHead);
       bone.add(h);
@@ -338,7 +338,7 @@ function addAccessory(c, role, rand, opts) {
   if (role === 'seller') {
     const product = opts.product || pick(['water', 'biscoito', 'charger'], rand);
     let item;
-    if (product === 'water') { item = box(0.45, 0.35, 0.3, 0xe8463a); const lid = box(0.47, 0.06, 0.32, 0xffffff); lid.position.y = 0.2; item.add(lid); }
+    if (product === 'water') { item = coolerBox(); }
     else if (product === 'biscoito') { item = new THREE.Group(); for (let i = 0; i < 5; i++) { const b = box(0.12, 0.25, 0.06, i % 2 ? 0x2f6fb5 : 0xf2f2f2); b.position.set(-0.24 + i * 0.12, 0, 0); item.add(b); } }
     else { item = new THREE.Group(); for (let i = 0; i < 6; i++) { const w = box(0.03, 0.4, 0.03, [0xffffff, 0x111111, 0xff3366][i % 3]); w.position.set(-0.15 + i * 0.06, 0, 0); item.add(w); } }
     if (c.hand) { item.scale.setScalar(0.8); item.position.set(0, -0.18, 0.06); c.hand.add(item); }
@@ -368,6 +368,27 @@ function addAccessory(c, role, rand, opts) {
     else { ex.add(paddle); paddle.position.set(0.55, 1.5, 0.1); }
     ex.userData.paddle = disc;
   }
+}
+
+// The seller's isopor: a white foam box with a blue band and a printed 'ÁGUA GELADA' label.
+let coolerTex = null;
+function coolerBox() {
+  if (!coolerTex) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#f1f0ea'; ctx.fillRect(0, 0, 256, 128);
+    ctx.fillStyle = '#1f5fb8'; ctx.fillRect(0, 70, 256, 26);
+    ctx.font = 'bold 40px "Bebas Neue", Impact, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#d8342c';
+    ctx.fillText('ÁGUA GELADA', 128, 52);
+    ctx.font = 'bold 20px sans-serif'; ctx.fillStyle = '#ffffff'; ctx.fillText('R$ 3', 128, 90);
+    coolerTex = new THREE.CanvasTexture(c); coolerTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.3), [mat(0xf1f0ea), mat(0xf1f0ea), mat(0xf1f0ea), mat(0xf1f0ea), new THREE.MeshStandardMaterial({ map: coolerTex, roughness: 0.9 }), mat(0xf1f0ea)]);
+  g.add(body);
+  const lid = box(0.44, 0.05, 0.32, 0xe9e8e0); lid.position.y = 0.18; g.add(lid);
+  const strap = box(0.02, 0.4, 0.31, 0x1f5fb8); strap.position.set(0.2, 0.1, 0); g.add(strap);
+  return g;
 }
 
 // Hats for the skinned bodies (the procedural figure builds its own): on the head holder, metres.
@@ -400,6 +421,6 @@ function hatMesh(kind, rand) {
     const badge = box(0.04, 0.03, 0.01, 0xd4af37); badge.position.set(0, 0.13, 0.13); g.add(badge);
   }
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  return g;
+  return mergePlain(g); // crown, visor and button in one draw call
 }
 

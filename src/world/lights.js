@@ -1,6 +1,7 @@
 // Night lighting: street lamps, a small pool of real spotlights that follows the nearest lamps,
 // light shafts in the haze, and the long streak reflections every light leaves on wet asphalt.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROAD_HALF } from './terrain.js';
 import { scatter } from '../gfx/bake.js';
 import * as P from './props.js';
@@ -176,13 +177,15 @@ export class NightLights {
     const geo = new THREE.CylinderGeometry(0.06, 2.4, 11, 18, 1, true).rotateX(-Math.PI / 2).translate(0, 0, 5.5).rotateX(0.06);
     const mat = shaftMaterial(HEAD, 0.05);
     mat.userData.root = vehicle.model.root;
-    for (const l of vehicle.model.lights.front) {
-      const cone = new THREE.Mesh(geo, mat);
-      cone.position.copy(l.position);
-      cone.renderOrder = 3;
-      l.parent.add(cone);
-      this.carCones.push({ cone, light: l, mat });
-    }
+    // both beams of a car in one mesh (one draw call)
+    const lights = vehicle.model.lights.front;
+    if (!lights.length) return;
+    const parent = lights[0].parent;
+    const beams = mergeGeometries(lights.map(l => geo.clone().translate(l.position.x, l.position.y, l.position.z)));
+    const cone = new THREE.Mesh(beams, mat);
+    cone.renderOrder = 3;
+    parent.add(cone);
+    this.carCones.push({ cone, lights, mat });
   }
 
   // Ground point under a light where its reflection appears to the camera (mirror geometry).
@@ -203,7 +206,7 @@ export class NightLights {
     m.compose(p, q, s);
     this.streaks.setMatrixAt(i, m);
     const fog = Math.exp(-dist * this.env.scene.fog.density * 1.3);
-    this.streaks.setColorAt(i, c.copy(color).multiplyScalar(Math.min(strength * fog, 1.1))); // past ~1 the soft profile clips flat
+    this.streaks.setColorAt(i, c.copy(color).multiplyScalar(Math.min(strength * fog, 0.4))); // brighter, the soft profile clips flat into a slab
     return i + 1;
   }
 
@@ -249,7 +252,8 @@ export class NightLights {
         n = this.addStreak(n, src, Math.max(0.3, src.y - this.terrain.height(src.x, src.z)), cam, camH, HEAD, 1.6 * wetness * this.facing(l, cam));
       }
       for (const l of lights.rear) {
-        if (l.userData.broken || n >= max) continue;
+        // the player's own tail lights would streak between the car and the chase camera
+        if (v.isPlayer || l.userData.broken || n >= max) continue;
         l.getWorldPosition(this.tmp.p);
         const src = this.tmp.p.clone();
         if (src.clone().sub(cam).dot(fwd) < -2) continue;
@@ -274,12 +278,12 @@ export class NightLights {
     // beams read best from the side; seen along the axis they'd just wash over the car
     const axis = new THREE.Vector3(), to = new THREE.Vector3();
     for (const c of this.carCones) {
-      c.cone.visible = !c.light.userData.broken;
+      c.cone.visible = c.lights.some(l => !l.userData.broken);
       const root = c.mat.userData.root;
       axis.set(0, 0, 1).applyQuaternion(root.quaternion);
       to.copy(cam).sub(root.position).normalize();
       const side = 1 - Math.abs(axis.dot(to));
-      c.mat.uniforms.uStrength.value = haze * 0.9 * Math.max(0.04, Math.pow(side, 1.5));
+      c.mat.uniforms.uStrength.value = haze * 0.5 * Math.max(0.03, Math.pow(side, 1.5));
     }
   }
 

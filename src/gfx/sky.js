@@ -43,8 +43,10 @@ export function createSky(theme, fog) {
   // nudge toward the route's art-directed sky colour (luminance-normalised)
   const tint = new THREE.Color(theme.sky);
   const lum = tint.r * 0.2126 + tint.g * 0.7152 + tint.b * 0.0722;
-  u.uTint = { value: new THREE.Vector3(tint.r, tint.g, tint.b).divideScalar(lum).lerp(new THREE.Vector3(1, 1, 1), kind === 'dusk' ? 0.3 : 0.55) };
-  u.uHz = { value: kind === 'dusk' ? 0.045 : 0.1 }; // how far up the horizon haze reaches
+  u.uTint = { value: new THREE.Vector3(tint.r, tint.g, tint.b).divideScalar(lum).lerp(new THREE.Vector3(1, 1, 1), kind === 'dusk' ? 0.45 : 0.55) };
+  // how far up the horizon haze reaches: in a fog route the whole lower sky is the fog, so trees
+  // fading into it don't stand out as pale cut-outs against a blue sky
+  u.uHz = { value: kind === 'dusk' ? 0.045 : kind === 'overcast' ? 0.5 : 0.1 };
   sky.material.onBeforeCompile = sh => {
     sh.uniforms.uGain = u.uGain;
     sh.uniforms.uFog = u.uFog;
@@ -72,17 +74,18 @@ function nightSky(theme, fog) {
       horizon: { value: new THREE.Color(theme.horizon).multiplyScalar(0.55) },
       fogC: { value: fog.clone() },
       moonDir: { value: sunDirection(theme) },
+      cloud: { value: 0 }, // storm cover: the moon goes behind it
     },
     vertexShader: `varying vec3 vDir;
       void main(){ vDir = normalize((modelMatrix * vec4(position, 1.0)).xyz - cameraPosition);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }`,
-    fragmentShader: `uniform vec3 top, horizon, fogC, moonDir; varying vec3 vDir;
+    fragmentShader: `uniform vec3 top, horizon, fogC, moonDir; uniform float cloud; varying vec3 vDir;
       void main(){
         vec3 d = normalize(vDir);
         vec3 c = mix(horizon, top, pow(clamp(d.y, 0.0, 1.0), 0.45));
         float m = dot(d, moonDir);
-        c += vec3(0.82, 0.84, 0.88) * smoothstep(0.99982, 0.9999, m) * 2.2;  // moon disc (bloom adds the glow)
-        c += vec3(0.2, 0.24, 0.34) * pow(max(m, 0.0), 1400.0) * 0.5;          // tight halo
+        c += vec3(0.82, 0.84, 0.88) * smoothstep(0.99982, 0.9999, m) * 2.2 * (1.0 - cloud * 0.9);  // moon disc (bloom adds the glow)
+        c += vec3(0.2, 0.24, 0.34) * pow(max(m, 0.0), 1400.0) * 0.5 * (1.0 - cloud * 0.6);          // tight halo
         c = mix(c, fogC, (1.0 - smoothstep(-0.02, 0.18, d.y)) * 0.9);
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>

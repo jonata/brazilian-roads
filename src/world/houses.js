@@ -54,16 +54,27 @@ function roofTexture() {
 }
 
 const cache = new Map();
+const mats = new Map();
+let shared = null;
+function kitMaterials(kind) {
+  if (!mats.has(kind)) {
+    const [f, s] = IMGS[kind];
+    mats.set(kind, { facade: new THREE.MeshStandardMaterial({ map: tex(f), roughness: 0.92 }), side: new THREE.MeshStandardMaterial({ map: tex(s, true), roughness: 0.95, side: THREE.DoubleSide }) });
+  }
+  return mats.get(kind);
+}
+function sharedMaterials() {
+  return (shared ||= { roof: new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.85 }), tankMat: new THREE.MeshStandardMaterial({ color: 0x1f5fa8, roughness: 0.5 }) });
+}
 
 // A building model: front facade on +z, base at y = 0, centred. `tank` adds the water tank.
 export function houseKit(kind, tank = false) {
   const key = kind + tank;
   if (cache.has(key)) return cache.get(key);
-  const [f, s] = IMGS[kind];
   const W = 8, H = W / 2.02, D = 6.5, over = 0.45, pitch = 0.42;
-  const facade = new THREE.MeshStandardMaterial({ map: tex(f), roughness: 0.92 });
-  const side = new THREE.MeshStandardMaterial({ map: tex(s, true), roughness: 0.95 });
-  const roof = new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.85 });
+  // materials are shared between a kit's variants and the roof and tank between all kits, so the
+  // track's merge pass can put every house of a stretch of road in a few draw calls
+  const { facade, side } = kitMaterials(kind), { roof, tankMat } = sharedMaterials();
   const g = new THREE.Group();
   // walls: front (photo), back and sides (the side strip, tiled)
   const front = new THREE.Mesh(new THREE.PlaneGeometry(W, H), facade); front.position.set(0, H / 2, D / 2); g.add(front);
@@ -85,9 +96,9 @@ export function houseKit(kind, tank = false) {
   gable.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -D / 2, 0, 0, D / 2, 0, hh, 0], 3));
   gable.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, D / 1.6, 0, D / 3.2, hh / H], 2));
   gable.computeVertexNormals();
-  for (const sx of [-1, 1]) { const m = new THREE.Mesh(gable, side); m.position.set(sx * W / 2, H, 0); if (sx < 0) m.scale.x = -1; m.material = side; m.material.side = THREE.DoubleSide; g.add(m); }
+  for (const sx of [-1, 1]) { const m = new THREE.Mesh(gable, side); m.position.set(sx * W / 2, H, 0); if (sx < 0) m.scale.x = -1; g.add(m); }
   if (tank) {
-    const t = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.55, 0.9, 14), new THREE.MeshStandardMaterial({ color: 0x1f5fa8, roughness: 0.5 }));
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.55, 0.9, 14), tankMat);
     t.position.set(W * 0.25, H + hh + 0.3, -D * 0.15);
     const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.68, 0.12, 14), t.material); lid.position.y = 0.5; t.add(lid);
     g.add(t);

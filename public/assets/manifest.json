@@ -44,7 +44,13 @@
     },
     "onix": {
       "file": "assets/vehicles/onix.glb",
-      "yaw": 180
+      "yaw": 180,
+      "tint": "#9b1b1f",
+      "paint": [
+        1,
+        1,
+        1
+      ]
     },
     "palio": {
       "file": "assets/vehicles/palio.glb",

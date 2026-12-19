@@ -114,8 +114,9 @@ export class HUD {
       const sorted = [...race.vehicles].sort((a, b) => a.damage - b.damage || b.z - a.z);
       this.rank.innerHTML = sorted.map(v => `<li class="${v.isPlayer ? 'me' : ''}"><span>${v.isPlayer ? this.s.you : v.name}</span><b>${v.damage.toFixed(1)}%</b>${v.finished ? ' 🏁' : ''}</li>`).join('');
     }
-    // floaters follow their world position
+    // floaters follow their world position, and stay clear of an event banner on screen
     const cam = race.camera;
+    const bn = this.el('h-banner'), bannerBox = bn?.classList.contains('show') ? bn.getBoundingClientRect() : null;
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
       f.t += dt;
@@ -127,7 +128,8 @@ export class HUD {
       // keep the text inside the screen, clear of the corners' panels
       const w = window.innerWidth, h = window.innerHeight, mx = Math.min(140, w * 0.14);
       const x = Math.min(w - mx, Math.max(mx, (this.tmp.x * 0.5 + 0.5) * w));
-      const y = Math.min(h * 0.8, Math.max(h * 0.2, (-this.tmp.y * 0.5 + 0.5) * h));
+      let y = Math.min(h * 0.8, Math.max(h * 0.2, (-this.tmp.y * 0.5 + 0.5) * h));
+      if (bannerBox && x - 140 < bannerBox.right && y > bannerBox.top - 40 && y < bannerBox.bottom + 40) y = bannerBox.bottom + 48;
       f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${f.scale * (k < 0.1 ? 0.6 + k * 4 : 1)})`;
       f.el.style.opacity = k > 0.75 ? (1 - k) * 4 : 1;
     }
@@ -228,7 +230,8 @@ function vehicleIcon(root, id) {
     const car = root.clone(true);
     car.position.set(0, 0, 0); car.quaternion.identity();
     // only the car itself: no light cones, glows or shadow discs
-    car.traverse(o => { if (o.isMesh && (o.material.transparent || o.material.blending === THREE.AdditiveBlending)) o.visible = false; });
+    // and no rider: a copied skinned body loses its skeleton, so it would draw (and frame) wrong
+    car.traverse(o => { if (o.userData.rider || o.isSkinnedMesh || (o.isMesh && (o.material.transparent || o.material.blending === THREE.AdditiveBlending))) o.visible = false; });
     scene.add(car);
     // frame what is drawn: hidden parts (the procedural body, the 11 m night beams) don't count
     car.updateMatrixWorld(true);

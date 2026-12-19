@@ -226,7 +226,7 @@ export class Race {
     this.audio.setListener(this.camera);
     // freeCam ({ pos, look, fov } in world space) parks the camera for screenshots and debugging
     if (this.freeCam) { this.camera.position.copy(this.freeCam.pos); this.camera.lookAt(this.freeCam.look); this.camera.fov = this.freeCam.fov || 55; this.camera.updateProjectionMatrix(); }
-    else this.rig.update(dt, p);
+    else { this.rig.update(dt, p); this.clearSightLine(p); }
     this.app.hud.update(this, dt);
     this.lodT = (this.lodT || 0) - dt;
     if (this.lodT <= 0 && this.lods.length) { this.lodT = 0.25; updateLods(this.lods, this.camera.position, LOD_DIST[this.quality.name] || 80); }
@@ -312,6 +312,23 @@ export class Race {
     if (!p.finished) { p.finished = true; p.finishTime = this.raceTime; }
     this.app.hud.countdown(p.towed ? (this.lang === 'en' ? 'TOWED' : 'GUINCHADO') : (this.lang === 'en' ? 'ARRIVED!' : 'CHEGOU!'));
     setTimeout(() => this.app.showResults(this.results()), 2500);
+  }
+
+  // People standing between the chase camera and the player's car would fill the frame: hide them
+  // while they are in the way (and only those this hid come back).
+  clearSightLine(p) {
+    const cam = this.camera.position, car = p.model.root.position;
+    const seg = (this._seg ||= new THREE.Vector3()).subVectors(car, cam), len2 = seg.lengthSq();
+    const tmp = (this._tmpP ||= new THREE.Vector3());
+    for (const e of this.obstacles.entities) {
+      const root = e.person?.c?.root || e.c?.root;
+      if (!root || !root.parent) continue;
+      root.getWorldPosition(tmp).y += 0.9;
+      const k = THREE.MathUtils.clamp(tmp.clone().sub(cam).dot(seg) / len2, 0, 1);
+      const blocking = k > 0 && k < 0.92 && tmp.distanceTo(cam.clone().addScaledVector(seg, k)) < 1.3;
+      if (blocking && root.visible) { root.visible = false; root.userData.sightHidden = true; }
+      else if (!blocking && root.userData.sightHidden) { root.visible = true; root.userData.sightHidden = false; }
+    }
   }
 
   results() {

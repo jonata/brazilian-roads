@@ -190,7 +190,7 @@ class App {
     const s = STRINGS[this.settings.lang];
     if (a === 'pause') return this.race?.state === 'paused' ? this.resume() : this.pause();
     if (!this.race) return;
-    if (a === 'camera') { const m = this.race.rig.next(); this.hud.toast(`🎥 ${s.camNames[m]}`); }
+    if (a === 'camera') { const m = this.race.rig.next(this.race.player.model.glb ? ['cockpit'] : []); this.hud.toast(`🎥 ${s.camNames[m]}`); }
     if (a === 'horn') this.audio.honk(true, this.race.player.def.kind === 'moto');
     if (a === 'radio') { const st = ((this.audio.station ?? 0) + 1) % 4; this.audio.setStation(st); this.hud.toast(`📻 ${s.radioStations[st]}`); }
   }

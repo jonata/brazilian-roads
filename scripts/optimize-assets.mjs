@@ -25,7 +25,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { NodeIO, getBounds } from '@gltf-transform/core';
+import { NodeIO, getBounds, PropertyType } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, prune, weld, resample, meshopt, simplify, textureCompress, center, quantize, flatten, join, cloneDocument } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer';
@@ -79,9 +79,20 @@ function credits(file) {
 
 // One draw call per material instead of one per part (a downloaded Hilux had 328). Wheels merge
 // too: the game draws its own, spinning, and only keeps the model's (static) ones as the look.
+// A mesh several nodes share (four wheels from one) is never joined, so each gets its own copy;
+// animated parts are never flattened, and the game plays no clip on a car or prop, so clips go.
 const mergeParts = () => [doc => {
-  for (const n of doc.getRoot().listNodes()) { n.setName(''); n.getMesh()?.setName(''); }
-}, flatten(), join({ keepNamed: true })];
+  for (const a of doc.getRoot().listAnimations()) a.dispose();
+  for (const n of doc.getRoot().listNodes()) {
+    const m = n.getMesh();
+    if (m && m.listParents().filter(p => p.propertyType === 'Node').length > 1) {
+      const c = doc.createMesh();
+      for (const p of m.listPrimitives()) c.addPrimitive(p.clone());
+      n.setMesh(c);
+    }
+    n.setName(''); n.getMesh()?.setName('');
+  }
+}, dedup({ propertyTypes: [PropertyType.MATERIAL, PropertyType.TEXTURE] }), flatten(), join({ keepNamed: true })];
 
 // Some downloads ship their showroom (a 30 m floor, backdrops, lamps) with the car: the
 // sidecar's "keepBox" [minX, minY, minZ, maxX, maxY, maxZ] (model units) keeps only the parts
@@ -204,8 +215,9 @@ const budget = (maxTris, error) => async doc => {
   console.log(`  triangles ${n | 0} -> ${triangles(doc) | 0}`);
 };
 
-// Fallback for models the edge-collapse simplifier can't reduce (hundreds of disconnected
-// pieces and UV seams lock it): sloppy clustering ignores topology, fine for a distance copy.
+// Fallback for props the edge-collapse simplifier can't reduce (hundreds of disconnected
+// pieces and UV seams lock it): sloppy clustering ignores topology, fine for a distant prop; a
+// car only gets a light pass at a fine grid (a coarse one tears its panels into stray slivers).
 const sloppy = (maxTris, error) => async doc => {
   const n = triangles(doc);
   if (n <= maxTris * 1.3) return;
@@ -244,7 +256,7 @@ async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshe
     // download, which can be 20x heavier): 35% of its triangles, 512 px textures
     const lodDoc = cloneDocument(doc);
     const lodTex = tex && textureCompress({ targetFormat: 'webp', resize: [maxTex / 2, maxTex / 2] });
-    await lodDoc.transform(...(paint !== undefined ? [palette(paint), join({ keepNamed: true })] : []), budget(triangles(doc) * 0.35, Math.max(simplifyError, 0.02) * 2), sloppy(triangles(doc) * 0.35, 0.05), prune(), ...(lodTex ? [lodTex] : []), quantize(), meshopt({ encoder: MeshoptEncoder }));
+    await lodDoc.transform(...(paint !== undefined ? [palette(paint), join({ keepNamed: true })] : []), budget(triangles(doc) * 0.35, Math.max(simplifyError, 0.02) * 2), sloppy(triangles(doc) * (paint === undefined ? 0.35 : 0.6), paint === undefined ? 0.05 : 0.006), prune(), ...(lodTex ? [lodTex] : []), quantize(), meshopt({ encoder: MeshoptEncoder }));
     await io.write(outFile.replace(/\.glb$/, '.lod1.glb'), lodDoc);
   }
   await doc.transform(...(tex ? [tex] : []), quantize(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));

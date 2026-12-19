@@ -27,15 +27,26 @@ export const FLORA = {
   xiquexique: { url: xiquexique, aspect: 386 / 256, height: 1.3 },
 };
 
-const loader = new THREE.TextureLoader();
-const cache = new Map();
-
-export function floraCard(kind) {
-  if (cache.has(kind)) return cache.get(kind);
-  const f = FLORA[kind];
-  const map = loader.load(f.url);
+// All species share one atlas (4 x 3 slots of 512 px) and one material, so the track's merge
+// pass draws every tree and shrub of a stretch of road in one call. Images fill in as they load.
+const SLOT = 512, PAD = 40, COLS = 4, ROWS = 3; // wide gutters: low mips would bleed in the neighbours
+const KINDS = Object.keys(FLORA);
+let atlas = null;
+function atlasMaterial() {
+  if (atlas) return atlas;
+  const c = document.createElement('canvas'); c.width = SLOT * COLS; c.height = SLOT * ROWS;
+  const ctx = c.getContext('2d');
+  const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
+  KINDS.forEach((kind, i) => {
+    const img = new Image();
+    img.onload = () => {
+      ctx.drawImage(img, (i % COLS) * SLOT + PAD, Math.floor(i / COLS) * SLOT + PAD, SLOT - PAD * 2, SLOT - PAD * 2);
+      map.needsUpdate = true;
+    };
+    img.src = FLORA[kind].url;
+  });
   const mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 });
   // both faces of a card are lit as if facing up: double-sided materials flip the normal on back
   // faces, which turned one plane of every tree black
@@ -43,6 +54,18 @@ export function floraCard(kind) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
   };
   mat.customProgramCacheKey = () => 'flora-card';
+  return (atlas = mat);
+}
+
+const cache = new Map();
+
+export function floraCard(kind) {
+  if (cache.has(kind)) return cache.get(kind);
+  const f = FLORA[kind], slot = KINDS.indexOf(kind);
+  const mat = atlasMaterial();
+  // this species' cell of the atlas (texture v runs up from the canvas bottom)
+  const u0 = ((slot % COLS) * SLOT + PAD) / (SLOT * COLS), du = (SLOT - PAD * 2) / (SLOT * COLS);
+  const v1 = 1 - (Math.floor(slot / COLS) * SLOT + PAD) / (SLOT * ROWS), dv = (SLOT - PAD * 2) / (SLOT * ROWS);
   const w = f.aspect, planes = [];
   for (const yaw of [0, Math.PI / 2]) {
     const g = new THREE.PlaneGeometry(w, 1);
@@ -55,7 +78,8 @@ export function floraCard(kind) {
   for (const g of planes) {
     const base = pos.length / 3;
     pos.push(...g.attributes.position.array);
-    uv.push(...g.attributes.uv.array);
+    const a = g.attributes.uv.array;
+    for (let i = 0; i < a.length; i += 2) uv.push(u0 + a[i] * du, v1 - (1 - a[i + 1]) * dv);
     idx.push(...g.index.array.map(i => i + base));
   }
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

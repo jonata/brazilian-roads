@@ -208,7 +208,8 @@ svg.map { -webkit-mask-image: radial-gradient(ellipse 62% 60% at 50% 50%, #000 7
 .countdown.show { animation: pop 1s ease-out forwards; }
 @keyframes pop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(2); } 20% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(.9); } }
 .dmg-flash { position: absolute; inset: 0; box-shadow: inset 0 0 120px 30px #ff1a1a; opacity: 0; transition: opacity .25s; }
-.floaters { position: absolute; inset: 0; overflow: hidden; }
+.floaters { position: absolute; inset: 0; overflow: hidden; z-index: 1; }
+.banner { z-index: 2; }
 .floater { position: absolute; left: 0; top: 0; font-family: var(--display); font-size: clamp(20px, 3vw, 32px); white-space: nowrap; text-shadow: 0 3px 0 #000, 0 0 8px #000; will-change: transform; }
 /* people talking: comic speech bubble, tail pointing down at the speaker */
 /* damage and penalty pop-ups sit on a dark pill so they read over grass and sky */

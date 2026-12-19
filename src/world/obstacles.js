@@ -85,6 +85,8 @@ export class Obstacles {
   // --- helpers ---
   addStatic(obj, z, u, yaw = 0, parent = this.scene) {
     place(obj, this.terrain, z, u, yaw);
+    // below high, standing props stay out of the sun's shadow pass (cars and people keep theirs)
+    if ((this.race.quality?.shadows ?? 2) < 2 && !obj.userData.person) obj.traverse(o => { if (!o.isSkinnedMesh) o.castShadow = false; });
     parent.add(obj);
     return obj;
   }
@@ -358,7 +360,17 @@ export class Obstacles {
   }
 
   buildCart(e, s) {
-    e.mesh = P.cart();
+    // a rigged donkey walking in the shafts of a wooden cart (the boxy horse cart without one)
+    const donkey = this.riggedAnimal('donkey', RIGGED_HEIGHT.donkey);
+    if (donkey) {
+      e.mesh = new THREE.Group();
+      e.mesh.add(P.cartBody());
+      donkey.position.z = 2.5;
+      e.mesh.add(donkey);
+      e.mesh.userData.rig = donkey.userData.rig;
+      e.mesh.userData.rig.clips.Walk?.play();
+      e.mesh.userData.rig.current = e.mesh.userData.rig.clips.Walk;
+    } else e.mesh = P.cart();
     e.u = (s.side > 0 ? 1 : -1) * (LANE_OFFSET + 0.8);
     e.zz = s.z;
     e.dir = s.side > 0 ? -1 : 1; // which way it travels; left lane carts come toward you
@@ -378,6 +390,7 @@ export class Obstacles {
     e.body.setNextKinematicTranslation(p);
     e.body.setNextKinematicRotation(this.rot(yaw));
     if (!e.stopped) e.mesh.userData.legs?.forEach((l, i) => (l.rotation.x = Math.sin(t * 7 + (i % 2 ? Math.PI : 0)) * 0.5));
+    if (!e.stopped) e.mesh.userData.rig?.mixer.update(dt);
     e.z = e.zz;
   }
 

@@ -114,7 +114,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     seg.waterY = w.position.y;
   }
   // muddy pothole water: dark, mostly opaque, reflecting little (a glossy disc only mirrors the sky)
-  const holeWater = new THREE.MeshStandardMaterial({ color: 0x2a2416, roughness: 0.06, metalness: 0, envMapIntensity: 0.45, transparent: true, opacity: 0.88, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.1, 0.1) });
+  const holeWater = new THREE.MeshStandardMaterial({ color: 0x5a4628, roughness: 0.12, metalness: 0, envMapIntensity: 1.1, transparent: true, opacity: 0.82, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.1, 0.1) });
   for (const f of terrain.features.filter(f => f.water)) {
     const w = new THREE.Mesh(new THREE.CircleGeometry(f.r * 0.85, 20), holeWater);
     w.rotation.x = -Math.PI / 2;
@@ -150,7 +150,8 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   // imported models replace the procedural ones where they exist
   // with a far set (simplified copies), chunks switch to it beyond the LOD distance
   const lods = (group.userData.lods = []);
-  const lod = name => (propsFar?.[name] ? { far: propsFar[name], lods } : {});
+  // below high, longer chunks: fewer draw calls for a little less culling
+  const lod = name => ({ chunk: quality.shadows > 1 ? 150 : 450, ...(propsFar?.[name] ? { far: propsFar[name], lods } : {}) });
   const imported = {
     // photographed Brazilian facades on simple one-storey kits, half of them with a water tank
     house: list => {
@@ -269,14 +270,17 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     for (const [img, side] of [[crowd1, 1], [crowd2, -1], [crowd2, 1], [crowd1, -1]]) {
       const tex = new THREE.TextureLoader().load(img); tex.colorSpace = THREE.SRGBColorSpace;
       const card = new THREE.Group();
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(608 / 320, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: 0x332222, emissiveMap: tex }));
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(608 / 320, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: 0x1c1c22, emissiveMap: tex }));
       card.add(plane);
       const spots = [];
       for (let z = 30 + (side > 0 ? 0 : 11) + (img === crowd2 ? 23 : 0); z < terrain.length - 20; z += 46) spots.push({ x: terrain.xAt(side * (ROAD_HALF + 2.2 + rnd() * 1.5), z), y: terrain.height(terrain.xAt(side * (ROAD_HALF + 2.5), z), z), z, rot: terrain.heading(z) + (side > 0 ? -Math.PI / 2 : Math.PI / 2), scale: 0.95 + rnd() * 0.15 });
       scatterGLB(group, card, spots, { height: 1.75, shadows: false });
     }
   }
-  consolidate(group);
+  consolidate(group, { chunk: quality.shadows > 1 ? 600 : 1200 });
+  // on medium the sun's shadow pass draws only what moves (cars, people): scenery casting would
+  // send the whole roadside through the scene a second time
+  if (quality.shadows < 2) group.traverse(o => { o.castShadow = false; });
   return { group, signs };
 }
 
@@ -472,16 +476,16 @@ function potholeDecals(group, terrain) {
         vec3 gravel = mix(vec3(dot(dirtC.rgb, vec3(0.33))), dirtC.rgb, 0.35) * vec3(0.52, 0.47, 0.42) * (0.7 + grain * 0.6);
         vec3 inner = gravel * mix(1.0, 0.5, smoothstep(0.6, 0.0, d));                     // darker deep down
         mud = 1.0 - smoothstep(0.28 + wob * 0.12, 0.4 + wob * 0.12, d);
-        inner = mix(inner, vec3(0.07, 0.052, 0.036), mud * 0.85);
+        inner = mix(inner, vec3(0.045, 0.034, 0.024), mud * 0.9);
         vec3 lip = vec3(0.03, 0.029, 0.03) * (0.8 + wob * 0.5);
-        vec3 cut = vec3(0.2, 0.185, 0.165) * (0.75 + grain * 0.5);
+        vec3 cut = vec3(0.1, 0.092, 0.082) * (0.75 + grain * 0.5);
         vec3 col = mix(mix(cut, lip, gRim), inner, gIn);
         float a = max(max(gIn, gRim), face * (0.65 + grain * 0.35));
         diffuseColor = vec4(col, a);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55, gIn * max(uWet, vHole.x));`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float puddle = max(vHole.x * (1.0 - smoothstep(0.5, 0.7, d)), mud * 0.9) + uWet * gIn * 0.6;
-        roughnessFactor = mix(roughnessFactor, mix(0.04, 0.3, mud * (1.0 - vHole.x)), clamp(puddle, 0.0, 1.0)); // mud is a dull mirror`)
+        roughnessFactor = mix(roughnessFactor, mix(0.04, 0.45, mud * (1.0 - vHole.x)), clamp(puddle, 0.0, 1.0)); // mud is a dull mirror`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = normalize(mix(normal, nonPerturbedNormal, clamp(max(vHole.x, mud) * gIn + (1.0 - gIn) * 0.6, 0.0, 1.0)));`);
   };

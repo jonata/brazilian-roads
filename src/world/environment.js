@@ -39,8 +39,10 @@ export class Environment {
     this.baseFog = th.fogDensity;
     scene.background = this.fogColor;
 
-    this.hemiBase = this.night ? 0.5 : 0.2;
-    this.hemi = new THREE.HemisphereLight(th.sky, th.ground, this.hemiBase);
+    this.hemiBase = this.night ? 0.6 : 0.2;
+    // at night the route's near-black sky colour would light nothing: a cool moonlit blue-teal
+    // keeps the road, the verges and the hazards readable
+    this.hemi = this.night ? new THREE.HemisphereLight(0x6f8ab8, 0x2a3326, this.hemiBase) : new THREE.HemisphereLight(th.sky, th.ground, this.hemiBase);
     scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(th.time === 'dusk' ? 0xffb070 : this.night ? 0xa3b2d6 : 0xffe9cc, (this.night ? 0.75 : 3.5) * Math.max(th.sun, this.night ? 0.5 : 0));
     this.sunDir = sunDirection(th);
@@ -58,7 +60,7 @@ export class Environment {
     renderer.toneMappingExposure = this.night ? 1.25 : th.time === 'dusk' ? 1.0 : 0.95;
 
     // player headlights (always exist, bright at night)
-    this.headlight = new THREE.SpotLight(0xfff2cc, this.night ? 42 : 0, 70, 0.55, 0.6, 1.6);
+    this.headlight = new THREE.SpotLight(0xfff2cc, this.night ? 50 : 0, 75, 0.6, 0.6, 1.6);
     this.headlight.castShadow = false;
     scene.add(this.headlight, this.headlight.target);
 
@@ -128,13 +130,14 @@ export class Environment {
       this.rain.position.set(center.x, center.y - 3, center.z);
       if (this.night && Math.random() < dt * 0.05) this.flashT = 0.25; // lightning
     }
-    if (this.flashT > 0) { this.flashT -= dt; this.hemi.intensity = 2.5; } else this.hemi.intensity = this.hemiBase * (1 - this.rainAmount * 0.35);
+    if (this.flashT > 0) { this.flashT -= dt; this.hemi.intensity = 2.5; } else this.hemi.intensity = this.hemiBase * (1 - this.rainAmount * (this.night ? 0.15 : 0.35));
     // keep sun shadows around the player
     this.sun.position.copy(center).addScaledVector(this.sunDir, 80);
     this.sun.target.position.copy(center);
     this.sky.position.copy(center);
     this.horizon.position.set(center.x, center.y - 4, center.z);
-    if (this.stars) this.stars.position.copy(center);
+    if (this.stars) { this.stars.position.copy(center); this.stars.material.opacity = 1 - this.rainAmount * 0.95; } // storm clouds hide them
+    if (this.sky.material.uniforms?.cloud) this.sky.material.uniforms.cloud.value = this.rainAmount;
     return msg;
   }
 

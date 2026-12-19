@@ -1,5 +1,6 @@
 // Optional real 3D assets. scripts/optimize-assets.mjs writes public/assets/manifest.json listing
 // optimized GLBs; anything not listed falls back to the procedural models.
+import { ImageBitmapLoader } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -9,6 +10,15 @@ const BASE = import.meta.env.BASE_URL;
 let manifest = null;
 let loader = null;
 const cache = new Map();
+
+// Decoding a model's embedded image can fail when the device is short of memory (several large
+// models decoding at once on a phone): try it twice more before the texture is given up.
+const loadBitmap = ImageBitmapLoader.prototype.load;
+ImageBitmapLoader.prototype.load = function (url, onLoad, onProgress, onError) {
+  let tries = 0;
+  const attempt = () => loadBitmap.call(this, url, onLoad, onProgress, e => (++tries < 3 ? setTimeout(attempt, 250 * tries) : onError?.(e)));
+  return attempt();
+};
 
 export function getLoader(renderer) {
   if (loader) return loader;

@@ -174,6 +174,7 @@ function glow(lamp, k) {
 export class CarModel {
   constructor(def, { driver = true, rand = Math.random } = {}) {
     this.def = def;
+    this.rand = rand;
     this.d = vehicleDims(def);
     this.root = new THREE.Group();
     this.body = new THREE.Group(); // tilts for moto lean, shakes on hits
@@ -402,6 +403,8 @@ export class CarModel {
       o.material = o.material.clone();
       // glass: tinted, glossy, reflecting the sky (the models' glass is often flat black)
       const m = o.material;
+      // a material flagged blended but fully opaque (a whole scooter, say) is a solid cut-out
+      if (m.transparent && m.opacity >= 0.95 && !/glass|vidro|window|windshield|janela/i.test(m.name)) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; }
       if (m.transparent || m.opacity < 1 || /glass|vidro|window|windshield|janela/i.test(m.name)) {
         m.transparent = true; m.opacity = Math.min(m.opacity, 0.62); m.depthWrite = false;
         m.roughness = 0.04; m.metalness = 0.25; m.envMapIntensity = 1.6;
@@ -428,7 +431,7 @@ export class CarModel {
         const best = o.material;
         if (!painted.has(best)) {
           const m = best.clone();
-          m.color.set(tint); m.map = null;
+          m.color.set(tint); m.map = null; m.vertexColors = false; // a wrap baked in vertex colours goes too
           m.metalness = Math.max(m.metalness, 0.35); m.roughness = Math.min(m.roughness, 0.35);
           painted.set(best, m);
           const w = this.wearMats.find(x => x.m === best);
@@ -449,20 +452,22 @@ export class CarModel {
     const h = bb2.max.y - bb2.min.y;
     scene.position.sub(c);
     scene.position.y += ground + h / 2;
-    // a model without wheels rides on ours: its sills sit below the axles, so the arches come
-    // down over the tyres
-    if (scene.userData.wheels === false) scene.position.y -= this.d.radius * 0.15;
+    // a model without wheels rides on ours: lift it so the tyres show under the arches
+    if (scene.userData.wheels === false) scene.position.y += this.d.radius * 0.25;
     // hide the whole procedural body, car drivers included (models differ in seat height); the Uno's
     // ladder and the lamps stay, the lamps only at night, as a glow over the model's own housings
     this.glb = true;
     const lamps = new Set([...this.lights.front, ...this.lights.rear]);
     const rider = this.def.kind === 'moto' ? this.driver?.root : null; // a motorcycle keeps its rider
+    if (rider) rider.userData.rider = true;
     for (const o of this.body.children) if (!o.userData.keepWithGLB && !lamps.has(o) && o !== rider) o.visible = false;
     for (const l of lamps) l.visible = false;
     this.body.add(scene);
     const rack = this.body.children.find(o => o.userData.keepWithGLB);
     if (rack) this.mountRack(rack, scene);
     this.fitLamps(scene, ground, h);
+    this.setupDents(scene);
+    this.fitCameras(scene);
     // imported cars bring their own wheels, named or not (the pipeline merges unnamed parts per
     // material), so the procedural ones would show as a second, offset set
     if (scene.userData.wheels !== false) this.wheels.forEach(w => (w.visible = false));
@@ -554,6 +559,17 @@ export class CarModel {
   setWear(k) {
     if (!this.wearMats?.length) return;
     k = Math.min(1, Math.max(0, k));
+    if (this.dentU) {
+      this.dentU.uWear.value = k;
+      // a car this beaten has been hit somewhere: corners and doors first, wherever the real hits were not
+      const want = Math.min(8, Math.floor(k * 10));
+      while (this.dents.length < want) {
+        const n = this.dents.length, { len, wid } = this.d, corner = n % 4;
+        const p = n < 4 ? new THREE.Vector3((corner % 2 ? -1 : 1) * wid * 0.42, 0.05, (corner < 2 ? 1 : -1) * len * 0.44)
+          : new THREE.Vector3((n % 2 ? -1 : 1) * wid * 0.5, 0.1, (this.rand() - 0.5) * len * 0.6);
+        this.addDent(p, 0.55 + this.rand() * 0.4, true);
+      }
+    }
     const dirt = new THREE.Color(0.32, 0.27, 0.21);
     for (const w of this.wearMats) {
       w.m.color.copy(w.color).multiplyScalar(1 - 0.3 * k).lerp(dirt, 0.28 * k);
@@ -563,6 +579,7 @@ export class CarModel {
 
   // --- damage visuals ---
   dent(localPoint, strength) {
+    if (this.glb) { this.addDent(localPoint, Math.min(1, 0.35 + strength / 2.5)); return; }
     const r = 0.45 + strength * 0.4;
     const tmp = new THREE.Vector3();
     for (const m of this.deformables) {
@@ -583,6 +600,115 @@ export class CarModel {
       }
       if (changed) { p.needsUpdate = true; smoothNormals(m.geometry); }
     }
+  }
+
+  // Hood camera on an imported model: just above its real bonnet, behind the windshield base, so
+  // the bonnet fills the bottom of the frame (rays find the bonnet and the roof).
+  fitCameras(scene) {
+    this.root.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), toBody = this.body.matrixWorld.clone().invert();
+    const surfaceAt = z => {
+      ray.set(this.body.localToWorld(new THREE.Vector3(0, 6, z)), down);
+      const hit = ray.intersectObject(scene, true).find(h => h.object.visible && !h.object.material.transparent);
+      return hit ? hit.point.applyMatrix4(toBody).y : null;
+    };
+    const L = this.d.len;
+    const bonnet = surfaceAt(L * 0.36), roof = surfaceAt(-L * 0.05);
+    if (bonnet === null) return;
+    this.hood = new THREE.Vector3(0, bonnet + 0.38, L * 0.18);
+    if (roof !== null) this.cockpit = new THREE.Vector3(0.35, roof - 0.32, -L * 0.02);
+  }
+
+  // Dents for imported models, in their shader: up to eight impacts (body space, metres, and a
+  // strength) push the panels around them inward, crumple their shading and strip the paint to
+  // primer, scratches and rust. Real hits replace the filler dents setWear adds for the damage level.
+  setupDents(scene) {
+    this.dents = [];
+    const U = (this.dentU = { uDents: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uWear: { value: 0 } });
+    this.root.updateMatrixWorld(true);
+    const toBody = this.body.matrixWorld.clone().invert();
+    scene.traverse(o => {
+      if (!o.isMesh || o.material.transparent || o.material.isMeshBasicMaterial || !o.material.isMeshStandardMaterial) return;
+      const m = o.material;
+      const objToBody = toBody.clone().multiply(o.matrixWorld);
+      const u = { ...U, uObjToBody: { value: objToBody }, uBodyToObj: { value: objToBody.clone().invert() } };
+      m.onBeforeCompile = sh => {
+        Object.assign(sh.uniforms, u);
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', `#include <common>
+            uniform vec4 uDents[8]; uniform mat4 uObjToBody, uBodyToObj; uniform float uWear;
+            varying vec3 vBp; varying float vDent;
+            float dHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+            float dNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+              return mix(mix(mix(dHash(i), dHash(i + vec3(1,0,0)), f.x), mix(dHash(i + vec3(0,1,0)), dHash(i + vec3(1,1,0)), f.x), f.y),
+                         mix(mix(dHash(i + vec3(0,0,1)), dHash(i + vec3(1,0,1)), f.x), mix(dHash(i + vec3(0,1,1)), dHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+            float gDent; vec3 gCrumple;`)
+          .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+            {
+              vec3 bp = (uObjToBody * vec4(position, 1.0)).xyz;
+              vBp = bp; gDent = 0.0;
+              for (int i = 0; i < 8; i++) {
+                vec4 d = uDents[i];
+                if (d.w <= 0.0) continue;
+                float r = 0.45 + d.w * 0.35;
+                float f = 1.0 - smoothstep(0.0, r, distance(bp, d.xyz));
+                gDent += f * f * d.w;
+              }
+              gDent = min(gDent, 1.2);
+              float n = dNoise(bp * 7.0), n2 = dNoise(bp * 17.0 + 3.1);
+              gCrumple = vec3(n - 0.5, n2 - 0.5, dNoise(bp * 11.0 + 7.7) - 0.5);
+              objectNormal = normalize(objectNormal + gCrumple * gDent * 1.6);
+              vDent = gDent;
+            }`)
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+            {
+              // pushed in along the panel's normal, in metres of the car body
+              vec3 bn = normalize(mat3(uObjToBody) * normalize(objectNormal - gCrumple * gDent * 1.6));
+              vec3 push = -bn * gDent * (0.08 + 0.1 * dNoise(vBp * 5.0));
+              transformed += mat3(uBodyToObj) * push;
+            }`);
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', `#include <common>
+            uniform float uWear; varying vec3 vBp; varying float vDent;
+            float fHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+            float fNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+              return mix(mix(fHash(i), fHash(i + vec2(1, 0)), f.x), mix(fHash(i + vec2(0, 1)), fHash(i + vec2(1, 1)), f.x), f.y); }
+            float gScuff;`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            {
+              vec2 q = vBp.xz * 6.0 + vBp.y * 3.0;
+              float patchN = fNoise(q * 0.7) * 0.6 + fNoise(q * 2.3) * 0.4;
+              // bare primer and rust where the panel took the blow, ragged at the edge
+              float strip = smoothstep(0.3, 0.65, vDent * (0.6 + patchN * 0.9));
+              vec3 primer = mix(vec3(0.42, 0.42, 0.4), vec3(0.32, 0.17, 0.08), smoothstep(0.55, 0.8, patchN));
+              diffuseColor.rgb *= 1.0 - 0.3 * smoothstep(0.1, 0.9, vDent); // grime settles in the creases
+              diffuseColor.rgb = mix(diffuseColor.rgb, primer, strip * 0.9);
+              // long scratches across the dented area
+              float lines = abs(fract(dot(vBp, vec3(9.0, 23.0, 31.0)) + fNoise(q * 3.0) * 0.7) - 0.5);
+              float scratch = (1.0 - smoothstep(0.0, 0.035, lines)) * smoothstep(0.1, 0.4, vDent);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.74, 0.7), scratch * 0.7);
+              // road grime up the sills with the wear
+              float low = 1.0 - smoothstep(-0.35, 0.05, vBp.y);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.24, 0.17), low * uWear * (0.5 + patchN * 0.5));
+              gScuff = max(strip, low * uWear);
+            }`)
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, gScuff);');
+      };
+      m.customProgramCacheKey = () => 'dented' + (m.map ? 'm' : '') + (m.vertexColors ? 'v' : '');
+    });
+  }
+
+  addDent(p, w, filler = false) {
+    if (!this.dentU) return;
+    const d = { p: p.clone(), w, filler };
+    if (this.dents.length >= 8) {
+      // a real hit takes the place of a filler dent, else of the weakest
+      let i = this.dents.findIndex(x => x.filler);
+      if (i < 0 || filler) { let min = Infinity; this.dents.forEach((x, j) => { if (x.w < min) { min = x.w; i = j; } }); }
+      if (filler) return;
+      this.dents[i] = d;
+    } else this.dents.push(d);
+    this.dents.forEach((x, i) => this.dentU.uDents.value[i].set(x.p.x, x.p.y, x.p.z, x.w));
   }
 
   breakLight(front, idx) {

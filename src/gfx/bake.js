@@ -54,14 +54,14 @@ export function scatter(scene, group, transforms, { shadows = true, smooth = fal
 // pipeline merges parts per material, so a model is a handful of draw calls per chunk).
 // The model is normalised first: base on the ground, centred, scaled to `height` metres (or
 // `length` metres along its longest side). Cut-out foliage gets alpha testing instead of blending.
-export function scatterGLB(parent, model, transforms, { height = null, length = null, shadows = true, yaw = 0, pitch = 0, far = null, lods = null } = {}) {
+export function scatterGLB(parent, model, transforms, { height = null, length = null, shadows = true, yaw = 0, pitch = 0, far = null, lods = null, chunk = 150 } = {}) {
   if (!model || !transforms.length) return [];
   // with `far` (the simplified copy) every chunk gets both versions; `lods` collects them for
   // updateLods() to switch by camera distance
   if (far && lods) {
     const chunks = new Map();
-    const near = scatterGLB(parent, model, transforms, { height, length, shadows, yaw, pitch });
-    const farM = scatterGLB(parent, far, transforms, { height, length, shadows: false, yaw, pitch });
+    const near = scatterGLB(parent, model, transforms, { height, length, shadows, yaw, pitch, chunk });
+    const farM = scatterGLB(parent, far, transforms, { height, length, shadows: false, yaw, pitch, chunk });
     for (const [m, isFar] of [...near.map(m => [m, false]), ...farM.map(m => [m, true])]) {
       const key = m.userData.chunk;
       if (!chunks.has(key)) chunks.set(key, { center: m.userData.center, near: [], far: [] });
@@ -90,9 +90,9 @@ export function scatterGLB(parent, model, transforms, { height = null, length = 
     for (const mt of mats) {
       if (mt.transparent && mt.map) { mt.transparent = false; mt.alphaTest = 0.45; mt.depthWrite = true; mt.side = THREE.DoubleSide; }
     }
-    // one InstancedMesh per 150 m of road so chunks behind the camera or in the fog are culled
+    // one InstancedMesh per `chunk` metres of road so chunks behind the camera or in the fog are culled
     const chunks = new Map();
-    for (const t of transforms) { const c = Math.floor(t.z / 150); if (!chunks.has(c)) chunks.set(c, []); chunks.get(c).push(t); }
+    for (const t of transforms) { const c = Math.floor(t.z / chunk); if (!chunks.has(c)) chunks.set(c, []); chunks.get(c).push(t); }
     for (const [key, list] of chunks) {
       const inst = new THREE.InstancedMesh(o.geometry, o.material, list.length);
       list.forEach((t, i) => {
@@ -129,7 +129,11 @@ export function updateLods(lods, camPos, dist) {
 // non-glowing meshes are merged into one vertex-coloured mesh; textured or glowing parts (sign
 // faces, lamps) stay as they are. Call before the prop is placed.
 export function mergePlain(group) {
-  const plain = m => !m.isSkinnedMesh && !m.isInstancedMesh && m.material?.isMeshStandardMaterial && !m.material.map && !m.material.transparent && !(m.material.emissiveIntensity > 0.5);
+  // glowing = a lit emissive colour (three's default intensity is 1 with a black emissive)
+  const glows = mt => mt.emissiveIntensity > 0.5 && mt.emissive?.getHex() !== 0;
+  // parts that move later (a barrier arm, a flash, a horse's legs) are marked userData.keep
+  const kept = m => { for (let o = m; o && o !== group; o = o.parent) if (o.userData.keep) return true; return false; };
+  const plain = m => !m.isSkinnedMesh && !m.isInstancedMesh && m.material?.isMeshStandardMaterial && !m.material.map && !m.material.transparent && !glows(m.material) && !kept(m);
   const parts = [];
   group.traverse(o => { if (o.isMesh && plain(o)) parts.push(o); });
   if (parts.length < 2) return group;

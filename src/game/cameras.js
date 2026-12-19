@@ -14,13 +14,20 @@ export class CameraRig {
     this.first = true;
   }
 
-  next() { this.mode = (this.mode + 1) % CAM_MODES.length; this.first = true; return this.mode; }
+  // `skip` names modes the current car can't offer (an imported model's cockpit)
+  next(skip = []) {
+    do this.mode = (this.mode + 1) % CAM_MODES.length; while (skip.includes(CAM_MODES[this.mode]));
+    this.first = true;
+    return this.mode;
+  }
   set(i) { this.mode = i; this.first = true; }
   shake(a) { this.shakeAmt = Math.min(1.2, this.shakeAmt + a); }
 
   update(dt, vehicle, override = null) {
     const cam = this.camera;
-    const mode = override || CAM_MODES[this.mode];
+    let mode = override || CAM_MODES[this.mode];
+    // imported cars have no lit interior to sit in: their cockpit view is the hood view
+    if (mode === 'cockpit' && vehicle.model.glb) mode = 'hood';
     const root = vehicle.model.root;
     const q = root.quaternion;
     const p = root.position;
@@ -80,6 +87,9 @@ export class CameraRig {
     if (mode === 'hood' || mode === 'cockpit') {
       cam.up.set(0, 1, 0).applyQuaternion(q);
     } else cam.up.set(0, 1, 0);
+    // roof accessories (the Uno's ladder) would hang in front of an in-car camera
+    const rack = m.body.children.find(o => o.userData.keepWithGLB);
+    if (rack) rack.visible = mode !== 'hood' && mode !== 'cockpit';
     cam.lookAt(this.look);
     cam.fov += (Math.min(fov, 88) - cam.fov) * Math.min(1, dt * 3);
     cam.updateProjectionMatrix();
