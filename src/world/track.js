@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sampleGrid, roadColumns, terrainColumns } from './groundPhysics.js';
 import { roadTexture, signTexture } from '../gfx/textures.js';
-import { scatter, scatterGLB, consolidate } from '../gfx/bake.js';
+import { scatter, scatterGLB, consolidate, mergePlain } from '../gfx/bake.js';
 import { asphaltMaps, photoSet, wettable, puddleMask, surfaceUniforms } from '../gfx/surfaces.js';
 import * as P from './props.js';
 import { naturalTree } from './trees.js';
 import { FLORA, floraCard } from './flora.js';
-import { HOUSE_KITS, houseKit } from './houses.js';
+import { HOUSE_KITS, houseKit, sobrado } from './houses.js';
 import crowd1 from './img/crowd1.webp';
 import crowd2 from './img/crowd2.webp';
 import { ROAD_HALF, mulberry32 } from './terrain.js';
@@ -130,7 +130,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     town: [['house', 0.42], ['mango', 0.18], ['ipe', 0.08], ['shrub', 0.1], ['palm', 0.12], ['pole', 0.1]],
     sertao: [['mandacaru', 0.18], ['xiquexique', 0.16], ['caatinga', 0.33], ['house', 0.1], ['fence', 0.13], ['cerrado', 0.1]],
     jungle: [['amazon', 0.38], ['jungle', 0.17], ['banana', 0.18], ['bamboo', 0.1], ['shrub', 0.1], ['palm', 0.07]],
-    carnival: [['house', 0.55], ['palm', 0.25], ['pole', 0.2]],
+    carnival: [['palm', 0.6], ['pole', 0.4]], // the sobrado rows below are the town
   }[theme.roadside] || [['mango', 1]];
   const buckets = {};
   const spacing = quality.sceneryDensity;
@@ -270,6 +270,28 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     group.add(o);
   }
   if (route.carnival) {
+    // Salvador: unbroken rows of colourful sobrados along both sides, crowd barriers at the kerb
+    const rows = {}, barriers = [];
+    for (const side of [-1, 1]) {
+      let z = terrain.start + 10 + (side > 0 ? 3 : 0);
+      while (z < terrain.end - 10) {
+        const floors = rnd() < 0.55 ? 3 : 2, v = Math.floor(rnd() * 4), u = side * (ROAD_HALF + 8.5);
+        const x = terrain.xAt(u, z);
+        (rows[v + '/' + floors] ||= []).push({ x, y: terrain.height(x, z) - 0.3, z, rot: terrain.heading(z) + (side > 0 ? -Math.PI / 2 : Math.PI / 2), scale: 1 });
+        z += 7.05;
+      }
+      for (let bz = terrain.start + 5; bz < terrain.end - 5; bz += 2.6) {
+        const bx = terrain.xAt(side * (ROAD_HALF + 1.4), bz);
+        barriers.push({ x: bx, y: terrain.height(bx, bz), z: bz, rot: terrain.heading(bz), scale: 1 });
+      }
+    }
+    for (const [k, list] of Object.entries(rows)) { const [v, fl] = k.split('/').map(Number); scatterGLB(group, sobrado(v, fl), list, { shadows: quality.shadows > 0, chunk: 300 }); }
+    const fence = new THREE.Group();
+    const steel = { metalness: 0.6, roughness: 0.4 };
+    for (const y of [0.15, 1.05]) { const r = P.box(0.05, 0.05, 2.4, 0xb8bcc0, steel); r.position.set(0, y, 0); fence.add(r); }
+    for (let k = 0; k <= 10; k++) { const b = P.box(0.02, 0.9, 0.02, 0xb8bcc0, steel); b.position.set(0, 0.6, -1.2 + k * 0.24); fence.add(b); }
+    for (const z of [-1.1, 1.1]) { const f = P.box(0.5, 0.04, 0.06, 0x8a8e92, steel); f.position.set(0, 0.02, z); fence.add(f); }
+    scatter(group, mergePlain(fence), barriers, { shadows: false });
     const trio = P.trioEletrico();
     place(trio, terrain, terrain.length * 0.5, ROAD_HALF + 8);
     group.add(trio);
@@ -296,7 +318,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     for (const [img, side] of [[crowd1, 1], [crowd2, -1], [crowd2, 1], [crowd1, -1]]) {
       const tex = new THREE.TextureLoader().load(img); tex.colorSpace = THREE.SRGBColorSpace;
       const card = new THREE.Group();
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(608 / 320, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: 0x1c1c22, emissiveMap: tex }));
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(608 / 320, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: theme.time === 'night' ? 0x5a5a5a : 0x1c1c22, emissiveMap: tex })); // lit by the party at night
       card.add(plane);
       const spots = [];
       for (let z = 30 + (side > 0 ? 0 : 11) + (img === crowd2 ? 23 : 0); z < terrain.length - 20; z += 46) spots.push({ x: terrain.xAt(side * (ROAD_HALF + 2.2 + rnd() * 1.5), z), y: terrain.height(terrain.xAt(side * (ROAD_HALF + 2.5), z), z), z, rot: terrain.heading(z) + (side > 0 ? -Math.PI / 2 : Math.PI / 2), scale: 0.95 + rnd() * 0.15 });

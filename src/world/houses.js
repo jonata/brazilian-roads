@@ -123,3 +123,92 @@ export function houseKit(kind, tank = false) {
   cache.set(key, out);
   return out;
 }
+
+// Salvador's sobrados for the carnival circuit: terraced two- and three-storey colonial houses in
+// strong colours, painted on one shared facade atlas (four variants side by side) so a whole row
+// of them is a handful of draw calls. Front on +z, base at y = 0, centred.
+const SOBRADO_COLORS = [['#f2c230', '#2a6fb0'], ['#e8607a', '#1f8a6a'], ['#4aa3c8', '#f4efe2'], ['#f08a2c', '#3a4a8a']];
+let sobradoAtlas = null;
+function sobradoTexture() {
+  if (sobradoAtlas) return sobradoAtlas;
+  const W = 256, H = 384, c = document.createElement('canvas'); c.width = W * 4; c.height = H;
+  const ctx = c.getContext('2d');
+  SOBRADO_COLORS.forEach(([wall, trim], v) => {
+    const x0 = v * W;
+    ctx.fillStyle = wall; ctx.fillRect(x0, 0, W, H);
+    // weathering streaks and a damp band at the bottom
+    for (let i = 0; i < 14; i++) { ctx.fillStyle = `rgba(60,50,40,${0.04 + (i % 3) * 0.02})`; ctx.fillRect(x0 + (i * 37) % W, (i * 53) % 120, 6 + (i % 4) * 3, 120 + (i * 29) % 160); }
+    const damp = ctx.createLinearGradient(0, H - 70, 0, H); damp.addColorStop(0, 'rgba(40,35,30,0)'); damp.addColorStop(1, 'rgba(40,35,30,0.45)');
+    ctx.fillStyle = damp; ctx.fillRect(x0, H - 70, W, 70);
+    // cornice and floor bands in the trim colour
+    ctx.fillStyle = '#f4efe2'; ctx.fillRect(x0, 0, W, 14); ctx.fillRect(x0, 128, W, 8); ctx.fillRect(x0, 252, W, 8);
+    // windows on the two upper floors, doors on the ground floor (arched, shuttered)
+    for (const [y, h] of [[34, 78], [158, 78]]) for (const k of [0, 1, 2]) {
+      const wx = x0 + 22 + k * 78;
+      ctx.fillStyle = '#f4efe2'; ctx.fillRect(wx - 5, y - 5, 58, h + 10);
+      ctx.fillStyle = trim; ctx.fillRect(wx, y, 48, h);
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; for (let sy = y + 4; sy < y + h; sy += 7) ctx.fillRect(wx, sy, 48, 2); // louvres
+      ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(wx + 23, y, 2, h);
+    }
+    for (const k of [0, 2]) {
+      const dx = x0 + 22 + k * 78;
+      ctx.fillStyle = '#f4efe2'; ctx.beginPath(); ctx.arc(dx + 24, 290, 29, Math.PI, 0); ctx.rect(dx - 5, 290, 58, 94); ctx.fill();
+      ctx.fillStyle = trim; ctx.beginPath(); ctx.arc(dx + 24, 292, 24, Math.PI, 0); ctx.rect(dx, 292, 48, 92); ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(dx + 23, 270, 2, 114);
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(String(100 + v * 37), x0 + 124, 330); // house number
+  });
+  sobradoAtlas = new THREE.CanvasTexture(c); sobradoAtlas.colorSpace = THREE.SRGBColorSpace; sobradoAtlas.anisotropy = 4;
+  return sobradoAtlas;
+}
+const sobradoMats = {};
+let railTex = null;
+function railingTexture() {
+  if (railTex) return railTex;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1d2024';
+  ctx.fillRect(0, 0, 512, 6); ctx.fillRect(0, 58, 512, 6); ctx.fillRect(0, 40, 512, 3);
+  for (let x = 4; x < 512; x += 16) ctx.fillRect(x, 0, 4, 64);
+  ctx.strokeStyle = '#1d2024'; ctx.lineWidth = 2;
+  for (let x = 12; x < 512; x += 32) { ctx.beginPath(); ctx.arc(x, 50, 6, 0, Math.PI * 2); ctx.stroke(); } // scrolls
+  railTex = new THREE.CanvasTexture(c); railTex.colorSpace = THREE.SRGBColorSpace;
+  return railTex;
+}
+export function sobrado(variant = 0, floors = 3) {
+  const key = variant + '/' + floors;
+  if (cache.has(key)) return cache.get(key);
+  const W = 7, D = 9, H = floors === 3 ? 10.5 : 7.2;
+  sobradoMats.facade ||= new THREE.MeshStandardMaterial({ map: sobradoTexture(), roughness: 0.9 });
+  sobradoMats.wall ||= new THREE.MeshStandardMaterial({ color: 0xe9e2d2, roughness: 0.95 });
+  sobradoMats.iron ||= new THREE.MeshStandardMaterial({ map: railingTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.4 });
+  const g = new THREE.Group();
+  const front = new THREE.PlaneGeometry(W, H);
+  const uv = front.attributes.uv, vmin = floors === 3 ? 0 : 1 / 3;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (variant + uv.getX(i)) / 4, vmin + uv.getY(i) * (1 - vmin));
+  const f = new THREE.Mesh(front, sobradoMats.facade); f.position.set(0, H / 2, D / 2); g.add(f);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), sobradoMats.wall); body.position.set(0, H / 2, -0.01); g.add(body);
+  const parapet = new THREE.Mesh(new THREE.BoxGeometry(W + 0.2, 0.6, 0.35), sobradoMats.wall); parapet.position.set(0, H + 0.3, D / 2 - 0.1); g.add(parapet);
+  // iron balconies in front of the upper windows
+  for (let fl = 1; fl < floors; fl++) {
+    const y = H * (fl / floors) + 0.05;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(W * 0.86, 0.1, 0.7), sobradoMats.wall); slab.position.set(0, y, D / 2 + 0.35); g.add(slab);
+    // the railing is one cut-out panel (wrought-iron bars painted in its texture), not 17 bars
+    const rail = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.86, 1.0), sobradoMats.iron); rail.position.set(0, y + 0.55, D / 2 + 0.68); g.add(rail);
+  }
+  // one mesh per material
+  g.updateMatrixWorld(true);
+  const byMat = new Map();
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld);
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+    if (!byMat.has(o.material)) byMat.set(o.material, []);
+    byMat.get(o.material).push(geo);
+  });
+  const out = new THREE.Group();
+  for (const [mat, geos] of byMat) { const m = new THREE.Mesh(mergeGeometries(geos), mat); m.castShadow = true; m.receiveShadow = true; out.add(m); }
+  cache.set(key, out);
+  return out;
+}

@@ -606,31 +606,54 @@ export function tyreShred() {
   return g;
 }
 
-// A flattened gambá at the edge of the lane: cartoon-flat, no gore.
+// A flattened gambá at the edge of the lane: smooth grizzled body, white face with a tapered snout,
+// dark ears and a bare pink tail curling off, lying on its side. Cartoon-flat, no gore.
+function ellipsoid(rx, ry, rz, color, seg = 16) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, seg, Math.round(seg * 0.75)), mat(color, { roughness: 0.95, flatShading: false }));
+  m.scale.set(rx, ry, rz);
+  return m;
+}
+function tube(points, r, color, seg = 12) {
+  const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
+  return new THREE.Mesh(new THREE.TubeGeometry(curve, seg, r, 6), mat(color, { roughness: 0.8, flatShading: false }));
+}
 export function roadkill() {
   const g = new THREE.Group();
-  // a gambá is grizzled grey with a white face and a bare pink tail: light enough not to read as
-  // a shadow on the asphalt
-  const fur = 0x8e8a84, belly = 0xd9d4ca;
-  const body = sphere(0.22, fur, 10); body.scale.set(1.5, 0.32, 0.8); body.position.y = 0.05; g.add(body);
-  const back = sphere(0.2, 0x3a3634, 8); back.scale.set(1.2, 0.2, 0.35); back.position.set(0, 0.09, 0); g.add(back);
-  const head = sphere(0.1, belly, 8); head.scale.set(1.4, 0.55, 1); head.position.set(0.4, 0.05, 0.05); g.add(head);
-  for (const z of [-0.05, 0.12]) { const ear = sphere(0.035, 0x2a2624, 6); ear.position.set(0.36, 0.08, z); g.add(ear); }
-  const tail = cyl(0.025, 0.012, 0.5, 0xd99a9a, 5); tail.rotation.z = Math.PI / 2; tail.rotation.y = 0.5; tail.position.set(-0.55, 0.02, -0.12); g.add(tail);
-  for (const [x, z] of [[0.25, 0.22], [0.25, -0.22], [-0.2, 0.25], [-0.2, -0.25]]) { const l = box(0.06, 0.03, 0.16, fur); l.position.set(x, 0.02, z); l.rotation.y = Math.sign(z) * 0.6; g.add(l); }
+  const fur = 0x8e8a84, dark = 0x3a3634, face = 0xe6e1d8;
+  at(ellipsoid(0.34, 0.07, 0.17, fur), 0, 0.06, 0, g);
+  at(ellipsoid(0.26, 0.05, 0.1, dark), -0.02, 0.1, -0.02, g); // darker back stripe
+  at(ellipsoid(0.12, 0.06, 0.09, face), 0.36, 0.06, 0.02, g);
+  const snout = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.14, 10), mat(face, { flatShading: false }));
+  snout.rotation.z = -Math.PI / 2; snout.position.set(0.52, 0.05, 0.03); g.add(snout);
+  at(ellipsoid(0.012, 0.012, 0.012, 0xd98a8a, 8), 0.59, 0.05, 0.03, g); // nose
+  for (const z of [-0.05, 0.1]) at(ellipsoid(0.03, 0.012, 0.03, dark, 8), 0.33, 0.11, z, g);
+  for (const [x, z] of [[0.2, 0.17], [0.24, -0.15], [-0.18, 0.18], [-0.2, -0.16]]) at(ellipsoid(0.05, 0.02, 0.025, face, 8), x, 0.03, z, g);
+  g.add(tube([[-0.32, 0.04, 0], [-0.5, 0.03, -0.08], [-0.62, 0.03, 0.04], [-0.66, 0.03, 0.16]], 0.016, 0xd99a9a));
   return g;
 }
 
-// Urubu (black vulture): waiting on the shoulder, hunched, bare grey head.
+// Urubu (black vulture) waiting on the shoulder: a hunched smooth body, wings folded down its sides
+// with their primaries crossing over the tail, a bare grey wrinkled head and a pale hooked beak.
 export function urubu() {
   const g = new THREE.Group();
-  const black = 0x161616;
-  const body = sphere(0.16, black, 10); body.scale.set(1, 1.1, 1.7); body.position.y = 0.38; body.rotation.x = -0.5; g.add(body);
-  for (const s of [-1, 1]) { const w = box(0.05, 0.2, 0.4, 0x0e0e0e); w.position.set(s * 0.15, 0.4, -0.05); w.rotation.x = -0.45; g.add(w); }
-  const neck = cyl(0.035, 0.05, 0.12, 0x2a2a2a, 6); neck.position.set(0, 0.55, 0.2); neck.rotation.x = 0.5; g.add(neck);
-  const head = sphere(0.06, 0x3c3a38, 8); head.scale.set(0.9, 0.9, 1.3); head.position.set(0, 0.6, 0.28); g.add(head);
-  const beak = cone(0.025, 0.08, 0xcfc7b8, 5); beak.rotation.x = Math.PI / 2; beak.position.set(0, 0.59, 0.36); g.add(beak);
-  const tail = box(0.14, 0.03, 0.18, 0x0e0e0e); tail.position.set(0, 0.25, -0.3); tail.rotation.x = 0.5; g.add(tail);
-  for (const s of [-1, 1]) { const l = cyl(0.015, 0.015, 0.22, 0x8a8a8a, 4); l.position.set(s * 0.06, 0.11, 0); g.add(l); }
+  const black = 0x141414, wing = 0x0c0c0c;
+  const body = at(ellipsoid(0.15, 0.2, 0.24, black), 0, 0.4, 0, g); body.rotation.x = -0.55;
+  for (const s of [-1, 1]) {
+    const w = at(ellipsoid(0.05, 0.16, 0.3, wing), s * 0.12, 0.42, -0.06, g);
+    w.rotation.set(-0.5, s * 0.12, s * 0.06);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.28, 10), mat(wing, { flatShading: false }));
+    tip.rotation.x = Math.PI / 2 + 0.5; tip.position.set(s * 0.06, 0.25, -0.33); g.add(tip);
+  }
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.22, 12), mat(wing, { flatShading: false }));
+  tail.scale.z = 0.35; tail.rotation.x = Math.PI / 2 + 0.6; tail.position.set(0, 0.24, -0.3); g.add(tail);
+  g.add(tube([[0, 0.5, 0.12], [0, 0.56, 0.2], [0, 0.6, 0.25]], 0.04, 0x2a2a2a, 6)); // neck ruff to head
+  at(ellipsoid(0.055, 0.05, 0.07, 0x4a4643), 0, 0.62, 0.29, g);
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.08, 8), mat(0xd8d0c0, { flatShading: false }));
+  beak.rotation.x = Math.PI / 2 + 0.35; beak.position.set(0, 0.6, 0.37); g.add(beak);
+  for (const s of [-1, 1]) {
+    const leg = at(cyl(0.012, 0.014, 0.22, 0x9a9a9a, 6), s * 0.06, 0.12, 0.02, g);
+    at(ellipsoid(0.03, 0.01, 0.05, 0x8a8a8a, 8), s * 0.06, 0.01, 0.05, g);
+    leg.castShadow = false;
+  }
   return g;
 }

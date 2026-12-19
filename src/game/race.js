@@ -5,6 +5,7 @@ import { Terrain, mulberry32, LANE_OFFSET } from '../world/terrain.js';
 import { planLayout } from '../world/layout.js';
 import { buildGroundColliders } from '../world/groundPhysics.js';
 import { buildTrack } from '../world/track.js';
+import { setCharacterNight } from '../world/characters.js';
 import { Obstacles } from '../world/obstacles.js';
 import { Environment } from '../world/environment.js';
 import { Particles } from '../fx/particles.js';
@@ -79,6 +80,7 @@ export class Race {
     scene.environment = this.envMap;
     scene.environmentIntensity = this.env.night ? 1.6 : this.route.theme.time === 'dusk' ? 0.8 : 0.65;
     this.particles = new Particles(scene, this.quality.particles);
+    setCharacterNight(this.env.night);
     this.obstacles = new Obstacles({ scene, world, R, terrain, route: this.route, particles: this.particles, audio: this.audio, lang: this.lang, race: this });
     this.obstacles.spawnAll(spawns);
     progress(0.7);

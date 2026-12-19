@@ -8,6 +8,8 @@ import { box, cyl, sphere, mat } from './props.js';
 import { mergePlain, smoothNormals } from '../gfx/bake.js';
 
 const SKIN = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0x5c3a21];
+// the pack's flat-coloured skin under green field bounce: warm, slightly pink tones read as skin
+const PACK_SKIN = [0xe8b896, 0xc98e6a, 0xa86b4a, 0x8a5236, 0x5e3624];
 const SHIRT = [0xe63946, 0x2a9d8f, 0xf4a261, 0x457b9d, 0xffd166, 0x06d6a0, 0xef476f, 0xffffff, 0x8338ec];
 const PANTS = [0x1d3557, 0x333333, 0x6b4a2b, 0x2b4a2b, 0x4a4a6a, 0x8a6d3b];
 
@@ -15,6 +17,16 @@ const pick = (arr, r) => arr[Math.floor(r() * arr.length) % arr.length];
 
 // Mixamo library, filled by loadCharacterLibrary() when a manifest exists.
 const lib = { bases: [], clips: new Map(), hair: new Map(), people: new Map() };
+
+// On night routes people get a faint glow of their own colours (the way street light and
+// headlights would catch them), so they don't collapse into black silhouettes. Set per race.
+let nightLift = 0;
+export function setCharacterNight(on) { nightLift = on ? 0.22 : 0; }
+function lift(m) {
+  if (!nightLift || !m.emissive) return;
+  m.emissive.copy(m.color).multiplyScalar(nightLift);
+  if (m.map) m.emissiveMap = m.map;
+}
 
 export async function loadCharacterLibrary(manifest, loader) {
   if (!manifest?.characters?.length) return false;
@@ -133,6 +145,7 @@ class SkinnedCharacter {
       o.castShadow = o.geometry.attributes.position.count > 3000; // the body casts, eyes and brows don't
       o.frustumCulled = false; // skinned bounds don't follow the pose
       if (o.isSkinnedMesh && o.geometry.attributes.position.count > 3000) dress(o, look); else o.material = o.material.clone();
+      if (nightLift && o.material.emissive) o.material.emissive.setRGB(0.12, 0.11, 0.12); // the dressed body's colours live in its shader
     });
     // head: a holder on the head bone in metres (the bone itself carries the model's scale)
     const bone = this.body.getObjectByName('Head') || this.body.getObjectByName('head') || this.body.getObjectByName('mixamorigHead');
@@ -346,7 +359,7 @@ class PackCharacter {
     this.root = new THREE.Group();
     this.root.add(this.body);
     // a little variety between two people from the same model: clothes shift in tone
-    const shade = 0.85 + rand() * 0.3, skin = new THREE.Color(pick(SKIN, rand));
+    const shade = 0.85 + rand() * 0.3, skin = new THREE.Color(pick(PACK_SKIN, rand));
     this.body.traverse(o => {
       if (!o.isMesh) return;
       o.material = o.material.clone();
@@ -355,6 +368,7 @@ class PackCharacter {
       if (/^skin$/i.test(o.material.name)) o.material.color.copy(skin);
       else if (/skin/i.test(o.material.name)) o.material.color.copy(skin).multiplyScalar(0.8);
       else if (!/face|eye|hair/i.test(o.material.name)) o.material.color.multiplyScalar(shade);
+      lift(o.material);
       o.castShadow = false; o.frustumCulled = false;
     });
     // one shadow caster per person: the biggest part (packs split head, body, legs and feet)
@@ -426,7 +440,7 @@ function addAccessory(c, role, rand, opts) {
     let item;
     if (product === 'water') { item = coolerBox(); }
     else if (product === 'biscoito') { item = new THREE.Group(); for (let i = 0; i < 5; i++) { const b = box(0.12, 0.25, 0.06, i % 2 ? 0x2f6fb5 : 0xf2f2f2); b.position.set(-0.24 + i * 0.12, 0, 0); item.add(b); } }
-    else { item = new THREE.Group(); for (let i = 0; i < 6; i++) { const w = box(0.03, 0.4, 0.03, [0xffffff, 0x111111, 0xff3366][i % 3]); w.position.set(-0.15 + i * 0.06, 0, 0); item.add(w); } }
+    else item = chargerBoard();
     if (c.hand) { item.scale.setScalar(c.pack ? 0.5 : 0.8); item.position.set(0, c.pack ? -0.1 : -0.18, 0.06); c.hand.add(item); }
     else { item.position.set(0.3, 1.25, 0.3); ex.add(item); }
     ex.userData.product = product;
@@ -454,6 +468,33 @@ function addAccessory(c, role, rand, opts) {
     else { ex.add(paddle); paddle.position.set(0.55, 1.5, 0.1); }
     ex.userData.paddle = disc;
   }
+}
+
+// The charger seller's display: a hand-lettered cardboard board on a stick, with phone cables
+// hanging from a bar along its top in sagging loops, plugs at the ends.
+let boardTex = null;
+function chargerBoard() {
+  if (!boardTex) {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 160;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#c49a64'; ctx.fillRect(0, 0, 128, 160);
+    ctx.fillStyle = 'rgba(90,60,30,0.25)'; for (let y = 4; y < 160; y += 9) ctx.fillRect(0, y, 128, 2); // corrugation
+    ctx.font = 'bold 26px "Bebas Neue", Impact, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#1a1a1a';
+    ctx.fillText('CARREGADOR', 64, 64); ctx.fillStyle = '#c81d25'; ctx.font = 'bold 34px "Bebas Neue", Impact, sans-serif'; ctx.fillText('R$ 10', 64, 104);
+    boardTex = new THREE.CanvasTexture(c); boardTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  const g = new THREE.Group();
+  const board = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.4, 0.015), [mat(0xc49a64), mat(0xc49a64), mat(0xc49a64), mat(0xc49a64), new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.95 }), mat(0xc49a64)]);
+  board.position.y = 0.32; g.add(board);
+  const stick = cyl(0.012, 0.012, 0.5, 0x8b6a45, 6); stick.position.y = 0.05; g.add(stick);
+  const bar = cyl(0.008, 0.008, 0.36, 0x666666, 6); bar.rotation.z = Math.PI / 2; bar.position.set(0, 0.53, 0.02); g.add(bar);
+  [0xffffff, 0x111111, 0xff3366, 0x2f6fb5, 0xffffff].forEach((col, i) => {
+    const x = -0.14 + i * 0.07, drop = 0.18 + (i % 3) * 0.05;
+    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(x, 0.53, 0.025), new THREE.Vector3(x + 0.015, 0.53 - drop * 0.6, 0.035), new THREE.Vector3(x - 0.01, 0.53 - drop, 0.03)]);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.005, 4), mat(col, { roughness: 0.5 })));
+    const plug = box(0.014, 0.03, 0.01, col === 0x111111 ? 0x333333 : 0xdddddd); plug.position.set(x - 0.01, 0.53 - drop - 0.015, 0.03); g.add(plug);
+  });
+  return g;
 }
 
 // The seller's isopor: a white foam box with a blue band and a printed 'ÁGUA GELADA' label.
