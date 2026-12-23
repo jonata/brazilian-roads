@@ -216,6 +216,13 @@ export class Race {
     this.env.headlight.position.copy(pp).add(new THREE.Vector3(0, 0.8, 0)).addScaledVector(fwd, 1.5);
     this.env.headlight.target.position.copy(pp).addScaledVector(fwd, 20);
     if (this.env.night) for (const v of this.vehicles) v.model.setHeadlights(true);
+    const lm = this.track.group.userData.landmark?.userData.follow && this.track.group.userData.landmark;
+    if (lm) {
+      const f = lm.userData.follow, D = this.quality.far * 0.72, k = D / f.size;
+      const z = p.z + f.dz * D;
+      lm.scale.setScalar(k);
+      lm.position.set(this.terrain.cx(Math.min(z, this.terrain.end)) + f.dx * D, this.terrain.base(Math.min(z, this.terrain.end)) - (f.drop ?? 40) * k, z);
+    }
     if (this.track.group.userData.ufo) {
       const u = this.track.group.userData.ufo;
       u.rotation.y += dt;

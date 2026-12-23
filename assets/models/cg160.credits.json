@@ -2,5 +2,11 @@
   "author": "ᗩᒪE᙭. Kᗩ.🚗",
   "url": "https://sketchfab.com/3d-models/f121301624174b179ca4d50158797b03",
   "license": "CC BY 4.0",
-  "title": "Honda CB 750 F Super Sport 1970💛"
+  "title": "Honda CB 750 F Super Sport 1970💛",
+  "tint": "#b3121f",
+  "paint": [
+    1,
+    0.69,
+    0
+  ]
 }

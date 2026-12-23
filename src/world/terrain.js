@@ -43,8 +43,8 @@ export class Terrain {
     const rnd = mulberry32(seed * 9973 + route.length);
     this.buildCurve(rnd, route.curves ?? 1);
     this.hills = [
-      { a: 2.5 + rnd() * 3, f: 1 / (200 + rnd() * 100), p: rnd() * 6 },
-      { a: 0.8 + rnd(), f: 1 / (70 + rnd() * 30), p: rnd() * 6 },
+      { a: (2.5 + rnd() * 3) * (route.hilly ?? 1), f: 1 / (200 + rnd() * 100), p: rnd() * 6 },
+      { a: (0.8 + rnd()) * Math.sqrt(route.hilly ?? 1), f: 1 / (70 + rnd() * 30), p: rnd() * 6 },
     ];
     this.features = [];   // potholes / bumps / bulges / dips: {type, z, u, r, depth, ...}
     this.decals = [];     // surface-only wear: patches, cracks, tyre shreds, roadkill

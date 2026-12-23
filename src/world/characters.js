@@ -73,7 +73,8 @@ const CLIP_ALIASES = {
 
 // Clothes for the base bodies, painted in the shader from the bind pose (feet 0 .. head 1, and
 // side distance as a fraction of height): a regata or T-shirt, bermuda shorts or long trousers,
-// trainers or sandals. One material per character, so each gets its own colours.
+// trainers or sandals; a jacket also covers the shoulders. One material per character, so each
+// gets its own colours.
 const OUTFIT = { regata: 0.135, tshirt: 0.2, jacket: 0.6 };
 function dress(mesh, { shirt, pants, shoe = 0x2b2b2b, sleeves = 'regata', long = false }) {
   const g = mesh.geometry;
@@ -85,7 +86,7 @@ function dress(mesh, { shirt, pants, shoe = 0x2b2b2b, sleeves = 'regata', long =
   for (let i = 0; i < pos.count; i++) { const h = (pos.getY(i) - bb.min.y) / H; if (h > 0.6 && h < 0.75 && Math.abs(pos.getX(i) - cx) < H * 0.1) { zs += pos.getZ(i); zn++; } }
   const cz = zn ? zs / zn : (bb.max.z + bb.min.z) / 2;
   const m = mesh.material = mesh.material.clone();
-  const u = { uShirt: { value: new THREE.Color(shirt) }, uPants: { value: new THREE.Color(pants) }, uShoe: { value: new THREE.Color(shoe) }, uBody: { value: new THREE.Vector4(bb.min.y, H, cx, OUTFIT[sleeves] || OUTFIT.regata) }, uCz: { value: cz }, uLong: { value: long ? 1 : 0 } };
+  const u = { uShirt: { value: new THREE.Color(shirt) }, uPants: { value: new THREE.Color(pants) }, uShoe: { value: new THREE.Color(shoe) }, uBody: { value: new THREE.Vector4(bb.min.y, H, cx, OUTFIT[sleeves] || OUTFIT.regata) }, uCz: { value: cz }, uLong: { value: long ? 1 : 0 }, uTop: { value: sleeves === 'jacket' ? 0.84 : 0.81 } };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u);
     // a shirt hangs from the shoulders: over the torso the normals turn toward a plain cylinder and
@@ -105,10 +106,10 @@ function dress(mesh, { shirt, pants, shoe = 0x2b2b2b, sleeves = 'regata', long =
         transformed.z = mix(transformed.z, uCz + (transformed.z - uCz) * 0.88, gPress);
         transformed += gRad * uBody.y * 0.006 * gPress;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBind; uniform vec3 uShirt, uPants, uShoe; uniform vec4 uBody; uniform float uLong; float gCloth;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBind; uniform vec3 uShirt, uPants, uShoe; uniform vec4 uBody; uniform float uLong, uTop; float gCloth;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         float h = (vBind.y - uBody.x) / uBody.y, side = abs(vBind.x - uBody.z) / uBody.y;
-        float shirtM = smoothstep(0.515, 0.525, h) * (1.0 - smoothstep(0.805, 0.815, h)) * (1.0 - smoothstep(uBody.w - 0.006, uBody.w + 0.004, side));
+        float shirtM = smoothstep(0.515, 0.525, h) * (1.0 - smoothstep(uTop - 0.005, uTop + 0.005, h)) * (1.0 - smoothstep(uBody.w - 0.006, uBody.w + 0.004, side));
         float low = mix(0.30, 0.035, uLong);
         float pantsM = smoothstep(low - 0.005, low + 0.005, h) * (1.0 - smoothstep(0.528, 0.536, h)) * (1.0 - smoothstep(0.155, 0.165, side));
         float shoeM = 1.0 - smoothstep(0.05, 0.058, h);
@@ -418,7 +419,7 @@ export function createCharacter(role, rand, opts = {}) {
     const outfit = role === 'police' ? { shirt: 0x5d6f86, pants: 0x1b2a4a, shoe: 0x111111, sleeves: 'tshirt', long: true }
       : role === 'worker' ? { shirt: 0xff7a1a, pants: 0x2b3f63, sleeves: 'tshirt', long: true }
       : role === 'reveler' ? { shirt: pick([0xffd23f, 0x1f8a4c, 0xe63946], rand), sleeves: 'regata' }
-      : role === 'rider' ? { shirt: pick([0x1a1a1a, 0x3b2a1e, 0x2b3f63], rand), pants: 0x2b3f63, sleeves: 'jacket', long: true } : {};
+      : role === 'rider' ? { shirt: pick([0x161616, 0x8a1c1c, 0x1f3550, 0xcfd63a], rand), pants: 0x22324a, sleeves: 'jacket', long: true } : {};
     const hat = role === 'police' ? 'police' : role === 'worker' ? 'cap' : role === 'seller' ? (rand() < 0.6 ? 'cap' : 'straw') : role === 'rider' ? null : rand() < 0.35 ? (rand() < 0.5 ? 'cap' : 'straw') : null;
     c = new SkinnedCharacter(pick(lib.bases, rand), rand, { ...outfit, hat });
     if (hat) c.head.add(hatMesh(hat, rand));

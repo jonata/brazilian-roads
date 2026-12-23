@@ -108,19 +108,25 @@ function wheel(radius, width, rim = 0xbfc3c7) {
   const pts = [];
   for (let i = 0; i <= 10; i++) {
     const a = -Math.PI / 2 + (i / 10) * Math.PI;
-    pts.push(new THREE.Vector2(radius * 0.62 + (radius * 0.38) * (0.75 + 0.25 * Math.cos(a)), (width / 2) * Math.sin(a)));
+    pts.push(new THREE.Vector2(radius * 0.56 + (radius * 0.44) * (0.7 + 0.3 * Math.cos(a)), (width / 2) * Math.sin(a)));
   }
-  const tg = new THREE.LatheGeometry(pts, 24);
+  // outer face first: the lathe winds its faces from the point order, and the other way round
+  // turns the tyre inside out (back faces culled: only a thin rim of the inside showed)
+  const tg = new THREE.LatheGeometry(pts.reverse(), 24);
   tg.rotateZ(Math.PI / 2);
   const tire = new THREE.Mesh(tg, rubber);
   tire.castShadow = true;
   g.add(tire);
-  const hub = cyl(radius * 0.62, radius * 0.62, width * 0.9, rim, 18, { metalness: 0.9, roughness: 0.28, flatShading: false });
+  // a steel rim sunk inside the sidewall, with a dark well around it: reads as a wheel, not a disc
+  const well = cyl(radius * 0.6, radius * 0.6, width * 0.82, 0x1c1c1c, 18, { roughness: 0.8, flatShading: false });
+  well.rotation.z = Math.PI / 2;
+  g.add(well);
+  const hub = cyl(radius * 0.5, radius * 0.5, width * 0.7, rim, 18, { metalness: 0.35, roughness: 0.45, flatShading: false });
   hub.rotation.z = Math.PI / 2;
   g.add(hub);
   // spokes so rotation reads on screen
   for (let i = 0; i < 5; i++) {
-    const s = box(width * 0.95, radius * 1.05, 0.06, rim, { metalness: 0.85, roughness: 0.3 });
+    const s = box(width * 0.74, radius * 0.92, 0.05, rim, { metalness: 0.35, roughness: 0.45 });
     s.rotation.x = (i / 5) * Math.PI;
     g.add(s);
   }
@@ -375,7 +381,7 @@ export class CarModel {
     // filled by Vehicle each frame from the physics wheel state
     for (let i = 0; i < 4; i++) {
       const isMoto = this.def.kind === 'moto';
-      const w = wheel(d.radius, d.wheelW, this.def.lowered ? 0x222222 : 0xbfc3c7);
+      const w = wheel(d.radius, d.wheelW, this.def.lowered ? 0x222222 : 0x9a9fa6);
       if (isMoto && (i === 1 || i === 3)) w.visible = false;
       if (isMoto) w.userData.moto = true;
       this.root.add(w);
@@ -466,11 +472,66 @@ export class CarModel {
     const rack = this.body.children.find(o => o.userData.keepWithGLB);
     if (rack) this.mountRack(rack, scene);
     this.fitLamps(scene, ground, h);
+    if (rider) this.fitRider(scene, this.def.grip);
     this.setupDents(scene);
     this.fitCameras(scene);
     // imported cars bring their own wheels, named or not (the pipeline merges unnamed parts per
     // material), so the procedural ones would show as a second, offset set
     if (scene.userData.wheels !== false) this.wheels.forEach(w => (w.visible = false));
+  }
+
+  // Put the skinned rider on the bike: the pelvis on the seat surface (a ray straight down finds
+  // it), the torso leaned forward until the bars are in reach, then each arm bent onto its grip
+  // (two-bone IK, elbows out and down). The pose is static, so this runs once.
+  fitRider(scene, grip) {
+    const c = this.driver;
+    const bone = n => c?.body?.getObjectByName(n);
+    if (!bone('pelvis') || !grip) return;
+    const V = THREE.Vector3, Q = THREE.Quaternion;
+    const upd = () => this.root.updateMatrixWorld(true);
+    const toBody = () => this.body.matrixWorld.clone().invert();
+    const at = b => b.getWorldPosition(new V()).applyMatrix4(toBody());
+    // turn a bone by a rotation given in body space
+    const turn = (b, q) => {
+      const bodyQ = this.body.getWorldQuaternion(new Q()), parentQ = b.parent.getWorldQuaternion(new Q());
+      const world = bodyQ.clone().multiply(q).multiply(bodyQ.clone().invert());
+      b.quaternion.premultiply(parentQ.clone().invert().multiply(world).multiply(parentQ));
+      upd();
+    };
+    upd();
+    // seat: the model's surface under the pelvis (the hip joint sits ~11 cm above it)
+    const p = at(bone('pelvis'));
+    const ray = new THREE.Raycaster(this.body.localToWorld(new V(p.x, p.y + 1, p.z)), new V(0, -1, 0));
+    const hit = ray.intersectObject(scene, true).find(h => h.object.visible);
+    if (hit) { c.root.position.y += hit.point.applyMatrix4(toBody()).y + 0.11 - p.y; upd(); }
+    const arms = [['upperarm_r', 'lowerarm_r', 'hand_r', -1], ['upperarm_l', 'lowerarm_l', 'hand_l', 1]].map(([u, l, h, s]) => ({ u: bone(u), l: bone(l), h: bone(h), s }));
+    if (arms.some(a => !a.u || !a.l || !a.h)) return;
+    // the rig's left side is +x in body space: a grip per side
+    const target = a => new V(grip[0] * a.s * Math.sign(at(arms[1].h).x - at(arms[0].h).x || 1), grip[1], grip[2]);
+    const reach = a => at(a.u).distanceTo(at(a.l)) + at(a.l).distanceTo(at(a.h));
+    const spine = bone('spine_01');
+    for (let i = 0; spine && i < 10 && arms.some(a => at(a.u).distanceTo(target(a)) > reach(a) * 0.96); i++) turn(spine, new Q().setFromAxisAngle(new V(1, 0, 0), 0.07));
+    for (const a of arms) {
+      const T = target(a);
+      const S = at(a.u), E = at(a.l), W = at(a.h);
+      const l1 = S.distanceTo(E), l2 = E.distanceTo(W), d = Math.min(S.distanceTo(T), (l1 + l2) * 0.999);
+      // elbow: open or close it to the angle that spans the shoulder-grip distance
+      const es = S.clone().sub(E).normalize(), ew = W.clone().sub(E).normalize();
+      let n = es.clone().cross(ew);
+      if (n.lengthSq() < 1e-6) n.set(a.s, 0, 0); else n.normalize();
+      const want = Math.acos(THREE.MathUtils.clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1));
+      turn(a.l, new Q().setFromUnitVectors(ew, es.clone().applyAxisAngle(n, want)));
+      // shoulder: swing the arm so the hand lands on the grip
+      const S2 = at(a.u), W2 = at(a.h);
+      turn(a.u, new Q().setFromUnitVectors(W2.clone().sub(S2).normalize(), T.clone().sub(S2).normalize()));
+      // and roll it about the shoulder-grip line so the elbow points out and down
+      const axis = T.clone().sub(S2).normalize(), E2 = at(a.l).sub(S2);
+      const pole = new V(Math.sign(T.x) || a.s, -1, 0).projectOnPlane(axis).normalize(), cur = E2.projectOnPlane(axis).normalize();
+      if (pole.lengthSq() > 0 && cur.lengthSq() > 0) {
+        const ang = Math.atan2(cur.clone().cross(pole).dot(axis), cur.dot(pole));
+        turn(a.u, new Q().setFromAxisAngle(axis, ang));
+      }
+    }
   }
 
   // Sit the Uno's ladder on an imported model: rays straight down find the roof under each of the

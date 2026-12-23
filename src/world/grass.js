@@ -46,6 +46,7 @@ const STYLE = {
   sertao: { base: 0x6b5a2e, tip: 0xd8c27a, height: 0.3, density: 0.45 },
   jungle: { base: 0x1d4a16, tip: 0x6fa03a, height: 0.55, density: 1.1 },
   carnival: { base: 0x2c4a1a, tip: 0x8f9f4c, height: 0.24, density: 0.6 },
+  dunes: { base: 0x7d7a45, tip: 0xc9c37e, height: 0.28, density: 0.3 },
 };
 
 export class Grass {

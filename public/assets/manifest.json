@@ -15,10 +15,22 @@
       "wheels": false
     },
     "cg160": {
-      "file": "assets/vehicles/cg160.glb"
+      "file": "assets/vehicles/cg160.glb",
+      "tint": "#b3121f",
+      "paint": [
+        1,
+        0.69,
+        0
+      ]
     },
     "fazer": {
-      "file": "assets/vehicles/fazer.glb"
+      "file": "assets/vehicles/fazer.glb",
+      "tint": "#1d3f8f",
+      "paint": [
+        1,
+        0.69,
+        0
+      ]
     },
     "ka": {
       "file": "assets/vehicles/ka.glb",

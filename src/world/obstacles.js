@@ -188,7 +188,17 @@ export class Obstacles {
     const cargo = this.rnd() < 0.5 ? 'melon' : 'beer';
     // the imported box truck lying on its side when there is one, the procedural one otherwise
     const box = this.glbModel('boxtruck', { length: 7 });
-    if (box) { box.userData.glb.rotation.z = Math.PI / 2; box.userData.glb.position.y += 1.25; box.userData.glb.position.x += 1.1; }
+    if (box) {
+      // the model is long along x: turn it to run along the road, then roll it over that long
+      // axis onto its side (rolling about z stood it on its tail), and sit it back on the ground
+      const m = box.userData.glb;
+      m.rotation.order = 'ZYX';
+      m.rotation.set(0, -Math.PI / 2, Math.PI / 2);
+      m.position.set(0, 0, 0);
+      box.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(m), c = bb.getCenter(new THREE.Vector3());
+      m.position.set(-c.x, -bb.min.y - 0.15, -c.z);
+    }
     const t = box || P.overturnedTruck(cargo);
     this.addStatic(t, s.z, side * 4.2, 0.25 * side);
     const p = t.position;

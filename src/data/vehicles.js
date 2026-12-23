@@ -1,5 +1,6 @@
 // Stats are 0–10, except the Uno, which breaks the scale on purpose.
 // shape drives the procedural model; a GLB in assets/models/<id>.glb replaces it.
+// grip (motorcycles): the right handlebar grip on the imported model, body space [x, y, z] in metres.
 export const VEHICLES = [
   {
     id: 'uno', name: 'Fiat Uno com escada', short: 'Uno', kind: 'car', shape: 'uno',
@@ -37,13 +38,13 @@ export const VEHICLES = [
   { id: 'ka', name: 'Ford Ka', short: 'Ka', kind: 'car', shape: 'hatch', small: true, color: 0xf0b323,
     durability: 4, suspension: 4, handling: 7, speed: 6, clearance: 4, repairBase: 9500, mass: 880,
     tag: { pt: 'Saiu de linha, mas não da estrada.', en: 'Discontinued, but still on the road.' } },
-  { id: 'cg160', name: 'Honda CG 160', short: 'CG 160', kind: 'moto', shape: 'moto', color: 0xc8102e,
+  { id: 'cg160', name: 'Honda CG 160', short: 'CG 160', kind: 'moto', shape: 'moto', color: 0xc8102e, grip: [0.3, 0.5, 0.1],
     durability: 2, suspension: 6, handling: 9, speed: 6, clearance: 7, repairBase: 3000, mass: 260,
     tag: { pt: 'Ferramenta oficial do motoboy.', en: 'Official courier tool.' } },
-  { id: 'biz', name: 'Honda Biz', short: 'Biz', kind: 'moto', shape: 'scooter', color: 0xff7aa8,
+  { id: 'biz', name: 'Honda Biz', short: 'Biz', kind: 'moto', shape: 'scooter', color: 0xff7aa8, grip: [0.25, 0.5, 0.32],
     durability: 1, suspension: 4, handling: 9, speed: 3, clearance: 6, repairBase: 2000, mass: 200,
     tag: { pt: 'Leva pão, criança e botijão.', en: 'Carries bread, kids and a gas tank.' } },
-  { id: 'fazer', name: 'Yamaha Fazer', short: 'Fazer', kind: 'moto', shape: 'moto', sport: true, color: 0x1d3f8f,
+  { id: 'fazer', name: 'Yamaha Fazer', short: 'Fazer', kind: 'moto', shape: 'moto', sport: true, color: 0x1d3f8f, grip: [0.3, 0.5, 0.1],
     durability: 2, suspension: 6, handling: 10, speed: 9, clearance: 6, repairBase: 5000, mass: 280,
     tag: { pt: 'Rápida até o primeiro buraco.', en: 'Fast until the first pothole.' } },
 ];

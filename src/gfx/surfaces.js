@@ -126,9 +126,10 @@ export const surfaceUniforms = { uWet: { value: 0 }, tPuddle: { value: null } };
 // `puddles` lets standing water form (roads); terrain only darkens and gets a sheen.
 // `detail` multiplies a photo albedo in world space (tile `detailScale` metres) onto the
 // asphalt strip of the road texture (u between 1/14 and 13/14), normalised by its mean colour.
+// `grey` keeps only the albedo's luminance (the material colour sets the hue).
 // `surf` (a texture) enables unpaved stretches: the geometry's `surf` attribute (x dirt, y mud,
 // 0..1, z wheel tracks) swaps the asphalt and its markings for photo earth, dry or dark and wet.
-export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08, detail = null, detailScale = 2.4, surf = null } = {}) {
+export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08, detail = null, detailScale = 2.4, surf = null, grey = false } = {}) {
   surfaceUniforms.tPuddle.value ||= puddleMask();
   material.onBeforeCompile = sh => {
     sh.uniforms.uWet = surfaceUniforms.uWet;
@@ -144,13 +145,19 @@ export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08,
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nuniform float uWet;\nuniform sampler2D tPuddle;\nfloat gPuddle;${detail ? '\nuniform sampler2D tDetail;\nuniform vec3 uDetailAvg;' : ''}${surf ? '\nuniform sampler2D tSurf; varying vec3 vSurf;' : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        ${grey ? `{
+          // a scan in the wrong hue (red earth for white sand): keep its light and shade only,
+          // the material colour gives the hue
+          vec3 texel = diffuseColor.rgb / max(diffuse, vec3(1e-3));
+          diffuseColor.rgb = diffuse * dot(texel, vec3(0.299, 0.587, 0.114));
+        }` : ''}
         ${detail ? `{
           float strip = smoothstep(0.065, 0.08, vMapUv.x) * smoothstep(0.935, 0.92, vMapUv.x);
           vec3 det = texture2D(tDetail, vWPos.xz / ${detailScale.toFixed(2)}).rgb / uDetailAvg;
           diffuseColor.rgb *= mix(vec3(1.0), clamp(det, 0.0, 2.0), strip);
         }` : ''}
         ${surf ? `{
-          vec3 earth = texture2D(tSurf, vWPos.xz / 3.2).rgb;
+          vec3 earth = texture2D(tSurf, vWPos.xz / 3.2).rgb;${grey ? '\n          earth = vec3(dot(earth, vec3(0.299, 0.587, 0.114))) * vec3(1.5, 1.4, 1.2); // pale sand shoulders' : ''}
           float clump = texture2D(tPuddle, vWPos.xz / 7.0).r;
           float dirtK = smoothstep(0.35, 0.65, vSurf.x + (clump - 0.5) * 0.7); // ragged edges
           // the driven earth is paler and more ochre than the fields (dust, sun-baked), ruts darker
@@ -171,6 +178,6 @@ export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08,
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45, gPuddle);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, max(gPuddle, uWet * 0.5)));');
   };
-  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss + !!detail + detailScale + !!surf;
+  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss + !!detail + detailScale + !!surf + grey;
   return material;
 }

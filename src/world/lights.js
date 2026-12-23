@@ -74,7 +74,7 @@ function glowTexture() {
   return t;
 }
 
-const LAMP_SPACING = { town: 36, carnival: 30, farm: 0, sertao: 0, jungle: 0 };
+const LAMP_SPACING = { town: 36, carnival: 30, farm: 0, sertao: 0, jungle: 0, dunes: 0 };
 
 export class NightLights {
   constructor(scene, terrain, route, quality, env) {

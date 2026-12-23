@@ -65,6 +65,7 @@ export class Menus {
     const s = this.s;
     const done = this.app.progress().finished.length;
     const v = VEHICLES[this.vIndex];
+    const same = VEHICLES.filter(x => x.kind === v.kind); // the arrows stay within cars or motorcycles
     const locked = v.unlock && done < v.unlock;
     const stat = (label, val, max = 10) => {
       const over = val > max;
@@ -73,6 +74,7 @@ export class Menus {
     this.render(`
       <div class="garage">
         <h2>${s.chooseVehicle}</h2>
+        <div class="kinds">${['car', 'moto'].map(k => `<button data-kind="${k}" class="${k === v.kind ? 'sel' : ''}" aria-pressed="${k === v.kind}">${k === 'car' ? `🚗 ${s.cars}` : `🏍 ${s.motos}`}</button>`).join('')}</div>
         <div class="vcard ${v.legendary ? 'legendary' : ''}">
           <div class="vname">${v.name} ${v.legendary ? `<span class="legend-tag">★ ${s.legendary}</span>` : ''}</div>
           <div class="vkind">${v.kind === 'moto' ? '🏍' : '🚗'} ${v.tag[this.lang]}</div>
@@ -81,7 +83,7 @@ export class Menus {
         </div>
         <div class="carousel">
           <button class="arrow" id="vprev">◀</button>
-          <div class="dots">${VEHICLES.map((x, i) => `<i class="${i === this.vIndex ? 'sel' : ''}"></i>`).join('')}</div>
+          <div class="dots">${same.map(x => `<i class="${x === v ? 'sel' : ''}"></i>`).join('')}</div>
           <button class="arrow" id="vnext">▶</button>
         </div>
         <div class="row">
@@ -89,7 +91,9 @@ export class Menus {
           <button class="big" id="vchoose" ${locked ? 'disabled' : ''}>${s.choose}</button>
         </div>
       </div>`, 'menu-garage');
-    const go = d => { this.vIndex = (this.vIndex + d + VEHICLES.length) % VEHICLES.length; this.app.audio.click(); this.garage(); };
+    const pick = x => { this.vIndex = VEHICLES.indexOf(x); this.app.audio.click(); this.garage(); };
+    const go = d => pick(same[(same.indexOf(v) + d + same.length) % same.length]);
+    this.root.querySelectorAll('[data-kind]').forEach(b => { b.onclick = () => { if (b.dataset.kind !== v.kind) pick(VEHICLES.find(x => x.kind === b.dataset.kind)); }; });
     this.root.querySelector('#vprev').onclick = () => go(-1);
     this.root.querySelector('#vnext').onclick = () => go(1);
     this.root.querySelector('#vchoose').onclick = () => { this.app.audio.click(); this.routes(); };
@@ -105,22 +109,12 @@ export class Menus {
     const best = prog.records[r.id];
     this.render(`
       <div class="routes">
-        <h2>${s.chooseRoute}</h2>
-        <div class="map-wrap">
-          <svg viewBox="-10 -10 420 420" class="map">
-            <image href="${mapArt}" x="-176.5" y="-28.2" width="759.6" height="438.3" preserveAspectRatio="none"/>
-            ${ROUTES.map(rt => mapXY(rt.lon, rt.lat)).map(([x, y], i, all) => i ? `<line x1="${all[i - 1][0]}" y1="${all[i - 1][1]}" x2="${x}" y2="${y}" class="trip"/>` : '').join('')}
-            ${ROUTES.map((rt, i) => {
-              const [x0, y0] = mapXY(rt.lon, rt.lat);
-              const [x, y] = [x0 + (rt.pin?.[0] || 0), y0 + (rt.pin?.[1] || 0)];
-              const lk = rt.unlock && prog.finished.length < rt.unlock;
-              const doneR = prog.finished.includes(rt.id);
-              return `<g class="pin ${i === this.rIndex ? 'sel' : ''} ${lk ? 'lk' : ''}" data-r="${i}" transform="translate(${x},${y})">
-                <circle r="${i === this.rIndex ? 11 : 8}" fill="${rt.boss ? '#c1121f' : rt.carnival ? '#b5179e' : '#ffd23f'}" stroke="#111" stroke-width="2"/>
-                <text y="4" text-anchor="middle" pointer-events="none" font-size="10" font-weight="800">${lk ? '🔒' : doneR ? '✓' : i + 1}</text></g>`;
-            }).join('')}
-          </svg>
-        </div>
+        <div class="rside">
+          <h2>${s.chooseRoute}</h2>
+          <div class="rlist">${ROUTES.map((rt, i) => {
+            const lk = rt.unlock && prog.finished.length < rt.unlock;
+            return `<button data-r="${i}" class="${i === this.rIndex ? 'sel' : ''} ${prog.finished.includes(rt.id) ? 'done' : ''}" aria-label="${rt.name}" title="${rt.name}">${lk ? '🔒' : i + 1}</button>`;
+          }).join('')}</div>
         <div class="rcard">
           <div class="rname">${r.name} ${r.boss ? '<span class="boss">CHEFÃO</span>' : ''}</div>
           <div class="rroad">${r.road} · ${(r.length / 1000).toFixed(1)} km · ${'🕳'.repeat(r.difficulty)}</div>
@@ -132,8 +126,25 @@ export class Menus {
           <button data-go="garage">${s.back}</button>
           <button class="big" id="rstart" ${locked ? 'disabled' : ''}>${s.start}</button>
         </div>
+        </div>
+        <div class="map-wrap">
+          <svg viewBox="4 -22 394 416" class="map">
+            <image href="${mapArt}" x="12.8" y="0.8" width="376.4" height="388.4" preserveAspectRatio="none"/>
+            ${ROUTES.map((rt, i) => ({ rt, i })).sort((a, b) => (a.i === this.rIndex) - (b.i === this.rIndex)).map(({ rt, i }) => {
+              const [x0, y0] = mapXY(rt.lon, rt.lat);
+              const [x, y] = [x0 + (rt.pin?.[0] || 0), y0 + (rt.pin?.[1] || 0)];
+              const lk = rt.unlock && prog.finished.length < rt.unlock, sel = i === this.rIndex;
+              const fill = lk ? '#7d8796' : rt.boss ? '#d62839' : rt.carnival ? '#b5179e' : prog.finished.includes(rt.id) ? '#6fcf7c' : '#ffd23f';
+              // a map marker: its tip marks the spot, the number sits in the head; the chosen one is drawn last
+              return `<g class="pin ${sel ? 'sel' : ''} ${lk ? 'lk' : ''}" data-r="${i}" transform="translate(${x},${y}) scale(${sel ? 1.35 : 1})">
+                <ellipse cx="0" cy="0" rx="4" ry="1.6" fill="#0008"/>
+                <path d="M0 0C-2-6-9-9-9-16A9 9 0 1 1 9-16C9-9 2-6 0 0Z" fill="${fill}" stroke="${sel ? '#fff' : '#10151c'}" stroke-width="1.6"/>
+                <text y="-12.4" text-anchor="middle" pointer-events="none" font-size="10" font-weight="900" fill="${rt.boss && !lk ? '#fff' : '#10151c'}">${lk ? '🔒' : i + 1}</text></g>`;
+            }).join('')}
+          </svg>
+        </div>
       </div>`, 'menu-routes');
-    this.root.querySelectorAll('.pin').forEach(p => p.addEventListener('click', () => { this.rIndex = +p.dataset.r; this.app.audio.click(); this.routes(); }));
+    this.root.querySelectorAll('[data-r]').forEach(p => p.addEventListener('click', () => { this.rIndex = +p.dataset.r; this.app.audio.click(); this.routes(); }));
     const go = () => { if (!locked) this.app.startRace(VEHICLES[this.vIndex].id, r); };
     this.root.querySelector('#rstart').onclick = go;
     this.keyNav = e => {
@@ -149,7 +160,7 @@ export class Menus {
     this.render(`
       <div class="panel-screen">
         <h2>🏆 ${s.records}</h2>
-        <table class="table">
+        <table class="table records">
           ${ROUTES.map(r => { const b = prog.records[r.id]; return `<tr><td>${r.name}</td><td>${b ? b.damage.toFixed(1) + '%' : '—'}</td><td>${b ? fmtTime(b.time) : ''}</td><td>${b ? b.vehicle : ''}</td></tr>`; }).join('')}
         </table>
         <div class="row"><button data-go="main">${s.back}</button></div>

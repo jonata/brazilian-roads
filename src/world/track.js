@@ -66,16 +66,18 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
 
   // ---- terrain ----
   // scanned ground tinted to the route's colour (color = ground / mean albedo of the scan)
-  const ground = photoSet({ sertao: 'laterite', jungle: 'leaves' }[theme.roadside] || 'grass');
+  const ground = photoSet({ sertao: 'laterite', dunes: 'laterite', jungle: 'leaves' }[theme.roadside] || 'grass');
   // half hue shift, half brightness match, clamped: keeps the scan's own colour detail
   const g0 = new THREE.Color(theme.ground), a = ground.avg;
   const lum = c => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722, k = lum(g0) / lum(a);
   const ch = (x, y) => THREE.MathUtils.clamp(0.5 * x / y + 0.5 * k, 0.45, 1.7);
-  const tint = new THREE.Color(ch(g0.r, a.r), ch(g0.g, a.g), ch(g0.b, a.b));
+  const sand = theme.roadside === 'dunes';
+  // white sand from the laterite scan: its grey levels in the sand colour, brightness matched
+  const tint = sand ? g0.clone().multiplyScalar(1 / lum(a)) : new THREE.Color(ch(g0.r, a.r), ch(g0.g, a.g), ch(g0.b, a.b));
   // Low quality keeps only the albedo: the extra lookups over the whole field cost weak GPUs most
   const maps = quality.surfaceMaps ? { normalMap: ground.normal, roughnessMap: ground.rough } : {};
   // the shoulders erode to bare earth (red laterite) for a few metres, ragged, then grass takes over
-  const terMat = wettable(new THREE.MeshStandardMaterial({ map: ground.map, ...maps, color: tint, roughness: 1 }), { puddles: false, macro: 0.55, gloss: 0.45, surf: photoSet('laterite').map });
+  const terMat = wettable(new THREE.MeshStandardMaterial({ map: ground.map, ...maps, color: tint, roughness: 1 }), { puddles: false, macro: 0.55, gloss: 0.45, surf: photoSet('laterite').map, grey: sand });
   const tcols = terrainColumns();
   for (let z = terrain.start - 100; z < terrain.end + 100; z += 200) {
     const s = sampleGrid(terrain, z, z + 200, 2.5, tcols, { skipInner: true, sink: 0.02 });
@@ -131,6 +133,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     sertao: [['mandacaru', 0.18], ['xiquexique', 0.16], ['caatinga', 0.33], ['house', 0.1], ['fence', 0.13], ['cerrado', 0.1]],
     jungle: [['amazon', 0.38], ['jungle', 0.17], ['banana', 0.18], ['bamboo', 0.1], ['shrub', 0.1], ['palm', 0.07]],
     carnival: [['palm', 0.6], ['pole', 0.4]], // the sobrado rows below are the town
+    dunes: [['palm', 0.3], ['shrub', 0.35], ['fence', 0.2], ['house', 0.15]], // the dunes below are the view
   }[theme.roadside] || [['mango', 1]];
   const buckets = {};
   const spacing = quality.sceneryDensity;
@@ -269,6 +272,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     place(o, terrain, terrain.length * 0.3, -18);
     group.add(o);
   }
+  if (route.landmark) group.add(group.userData.landmark = landmark(route.landmark, terrain, rnd, route.theme.time === 'night'));
   if (route.carnival) {
     // Salvador: unbroken rows of colourful sobrados along both sides, crowd barriers at the kerb
     const rows = {}, barriers = [];
@@ -378,6 +382,79 @@ function roadSurface(terrain, s, cols, route) {
     out[i * 3] = dirt; out[i * 3 + 1] = mud; out[i * 3 + 2] = rut;
   }
   return out;
+}
+
+// Set pieces on the horizon, one per route that has a postcard: the Basílica de Aparecida's
+// dome and tower, the Cristo Redentor lit on its peak above a night-time Rio, or the white dunes
+// and blue lagoons of the Lençóis on both sides of the road.
+function landmark(kind, terrain, rnd, night) {
+  const g = new THREE.Group();
+  const L = terrain.length;
+  const flat = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...opts });
+  if (kind === 'basilica') {
+    const z = L * 0.78, u = 150;
+    const x = terrain.xAt(u, z), y = terrain.height(x, z) - 1;
+    const brick = flat(0xa9634a), stone = flat(0xd8cdb8), roof = flat(0x5d8f9c, { roughness: 0.5, metalness: 0.3 });
+    const add = (geo, m, px, py, pz) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, pz); g.add(o); return o; };
+    add(new THREE.BoxGeometry(70, 26, 70), brick, 0, 13, 0);                     // the cross-shaped nave
+    add(new THREE.BoxGeometry(110, 20, 34), brick, 0, 10, 0);
+    add(new THREE.CylinderGeometry(22, 24, 14, 24), stone, 0, 33, 0);            // drum
+    add(new THREE.SphereGeometry(22, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), roof, 0, 40, 0); // dome
+    add(new THREE.CylinderGeometry(2, 3, 10, 8), stone, 0, 66, 0);
+    add(new THREE.BoxGeometry(14, 92, 14), brick, -48, 46, -26);                 // the tower
+    add(new THREE.ConeGeometry(10, 22, 4), roof, -48, 103, -26).rotation.y = Math.PI / 4;
+    g.position.set(x, y, z);
+    g.rotation.y = terrain.heading(z) + 0.4;
+  } else if (kind === 'cristo') {
+    // far off, above the fog: the peak is fogged, the floodlit statue is not
+    const z = L * 0.65, x = terrain.cx(z) - 420;
+    // Corcovado: a steep granite hump, a silhouette on the sky (lumpy profile, not a cone)
+    const prof = [[210, 0], [170, 40], [120, 95], [80, 145], [50, 182], [26, 205], [10, 214], [0, 216]].map(([r, y]) => new THREE.Vector2(r, y));
+    const rg = new THREE.LatheGeometry(prof, 14), rp = rg.attributes.position;
+    for (let i = 0; i < rp.count; i++) { const y = rp.getY(i), a = Math.atan2(rp.getZ(i), rp.getX(i)), w = 1 + 0.12 * Math.sin(a * 3 + y * 0.02) + 0.07 * Math.sin(a * 7); if (y < 210) { rp.setX(i, rp.getX(i) * w); rp.setZ(i, rp.getZ(i) * w * 0.75); } }
+    rg.computeVertexNormals();
+    const rock = new THREE.Mesh(rg, flat(0x1a2330, { fog: false }));
+    g.add(rock);
+    const lit = new THREE.MeshStandardMaterial({ color: 0xe8ecf4, emissive: 0xc8d4ee, emissiveIntensity: night ? 0.9 : 0.1, roughness: 0.8, fog: false });
+    const statue = new THREE.Group(); statue.position.y = 218;
+    const robe = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 5.5, 30, 10), lit); robe.position.y = 15; statue.add(robe);
+    const arms = new THREE.Mesh(new THREE.BoxGeometry(30, 3.4, 3.2), lit); arms.position.y = 27; statue.add(arms);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(2.4, 12, 8), lit); head.position.y = 32.5; statue.add(head);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(9, 8, 9), lit); base.position.y = -2; statue.add(base);
+    statue.rotation.y = 0.15; // arms open across the road ahead
+    statue.scale.setScalar(2);
+    g.add(statue);
+    g.position.set(x, terrain.base(z) - 40, z);
+    // modelled for ~450 m away; the race keeps it at a share of the view distance, abeam and
+    // ahead of the player (no parallax: it reads as far beyond the city)
+    g.userData.follow = { dx: -0.55, dz: 0.95, size: 450, drop: 105 };
+  } else if (kind === 'dunes') {
+    // dune fields beyond the shoulders, lagoons of rain water caught between them
+    const sand = flat(0xf2ead6, { roughness: 1 });
+    const water = new THREE.MeshStandardMaterial({ color: 0x2f8fb8, roughness: 0.08, metalness: 0.2 });
+    const dune = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    const pool = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
+    const dunes = [], pools = [];
+    for (let z = terrain.start + 40; z < terrain.end; z += 45 + rnd() * 40) {
+      for (const side of [-1, 1]) {
+        if (rnd() < 0.2) continue;
+        const u = side * (38 + rnd() * 70), x = terrain.xAt(u, z);
+        const m = new THREE.Matrix4().compose(new THREE.Vector3(x, terrain.height(x, z) - 2, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd() * 3, 0)), new THREE.Vector3(45 + rnd() * 60, 6 + rnd() * 9, 24 + rnd() * 30));
+        dunes.push(m);
+        if (rnd() < 0.55) {
+          const pu = u + side * (22 + rnd() * 10), px = terrain.xAt(pu, z + 25);
+          pools.push(new THREE.Matrix4().compose(new THREE.Vector3(px, terrain.height(px, z + 25) + 0.15, z + 25), new THREE.Quaternion(), new THREE.Vector3(9 + rnd() * 12, 1, 6 + rnd() * 8)));
+        }
+      }
+    }
+    for (const [geo, m, list] of [[dune, sand, dunes], [pool, water, pools]]) {
+      const im = new THREE.InstancedMesh(geo, m, list.length);
+      list.forEach((mat, i) => im.setMatrixAt(i, mat));
+      im.receiveShadow = true;
+      g.add(im);
+    }
+  }
+  return g;
 }
 
 export function place(obj, terrain, z, u, yaw = 0) {

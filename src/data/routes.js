@@ -1,8 +1,10 @@
 // Each route: map position, theme, weather and obstacle mix (weights per spawn slot).
 // Fixed events (blitz, pedágio, obras...) are placed at fractions of the route length.
+// curves: how winding (0.6 highway .. 2 serra); hilly: hill height scale; landmark: a set piece
+// on the horizon (basilica, cristo, dunes).
 export const ROUTES = [
   {
-    id: 'taubate', curves: 0.65, wear: 0.8, name: 'Taubaté (SP)', road: 'BR-116 Via Dutra', lon: -45.55, lat: -23.03, pin: [-4, 14],
+    id: 'taubate', curves: 0.65, wear: 0.8, name: 'Taubaté (SP)', road: 'BR-116 Via Dutra', lon: -45.55, lat: -23.03, pin: [-6, 9],
     length: 1100, timeLimit: 95, difficulty: 1,
     blurb: { pt: 'A terra da vaca mais famosa da internet. Ela não está sozinha.', en: "Home of the internet's most famous cow. She's not alone." },
     theme: { sky: 0x8ec9ff, horizon: 0xdff1ff, fog: 0xcfe6f5, fogDensity: 0.004, ground: 0x6ea84a, roadside: 'farm', sun: 1.0, time: 'day' },
@@ -17,7 +19,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'pinda', curves: 0.85, wear: 1.1, name: 'Pindamonhangaba (SP)', road: 'SP-062', lon: -45.46, lat: -22.92, pin: [16, -8],
+    id: 'pinda', curves: 0.85, wear: 1.1, name: 'Pindamonhangaba (SP)', road: 'SP-062', lon: -45.46, lat: -22.92, pin: [13, 2],
     length: 1150, timeLimit: 105, difficulty: 2,
     blurb: { pt: 'Obras desde 1998. Previsão de término: sim.', en: 'Roadworks since 1998. Expected finish: yes.' },
     theme: { sky: 0x9fd0ff, horizon: 0xf2ead8, fog: 0xe0dccf, fogDensity: 0.0045, ground: 0x7aa651, roadside: 'town', sun: 1.0, time: 'day' },
@@ -32,7 +34,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'varginha', curves: 1.45, wear: 1.0, name: 'Varginha (MG)', road: 'BR-491', lon: -45.43, lat: -21.55,
+    id: 'varginha', curves: 1.45, wear: 1.0, name: 'Varginha (MG)', road: 'BR-491', lon: -45.43, lat: -21.55, pin: [-17, -7],
     length: 1200, timeLimit: 105, difficulty: 2,
     blurb: { pt: 'Os ETs pousaram aqui em 1996 e ainda reclamam dos buracos.', en: 'The ETs landed here in 1996 and still complain about the potholes.' },
     theme: { sky: 0xf4a06a, horizon: 0xffd8a8, fog: 0xe4c6ae, fogDensity: 0.0042, ground: 0x7c9b48, roadside: 'farm', sun: 0.75, time: 'dusk' },
@@ -47,7 +49,22 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'itu', curves: 1.1, wear: 0.9, name: 'Itu (SP)', road: 'SP-075', lon: -47.3, lat: -23.26, pin: [-12, 2],
+    id: 'aparecida', curves: 0.7, wear: 0.9, name: 'Aparecida (SP)', road: 'Rota dos Romeiros', lon: -45.23, lat: -22.85, pin: [3, -24],
+    length: 1100, timeLimit: 100, difficulty: 2, landmark: 'basilica',
+    blurb: { pt: 'Romeiro a pé, ciclista de fé e vendedor de vela a cada 50 m. Reze pelos amortecedores.', en: 'Pilgrims on foot, cyclists of faith and a candle seller every 50 m. Pray for your shocks.' },
+    theme: { sky: 0x9cc9ee, horizon: 0xf4ecdc, fog: 0xe6e0d2, fogDensity: 0.0042, ground: 0x78a24e, roadside: 'town', sun: 1.0, time: 'day' },
+    weather: { rainChance: 0.08 },
+    mix: { pothole_s: 5, pothole_m: 3, cratera: 1, lombada: 4, tartarugas: 2, seller: 5, drunk: 3, performer: 2, dog: 3, cones: 2 },
+    density: 1.1,
+    fixed: [{ at: 0.3, type: 'radar', limit: 40 }, { at: 0.55, type: 'blitz' }, { at: 0.82, type: 'pedagio' }],
+    signs: [
+      { pt: 'APARECIDA 12 km — OU 3 DIAS A PÉ', en: 'APARECIDA 12 km — OR 3 DAYS ON FOOT' },
+      { pt: 'VELA, TERÇO E PASTEL — TUDO ABENÇOADO', en: 'CANDLES, ROSARIES AND PASTÉIS — ALL BLESSED' },
+      { pt: 'MILAGRE: TRECHO SEM BURACO A 1 km', en: 'MIRACLE: POTHOLE-FREE STRETCH IN 1 km' },
+    ],
+  },
+  {
+    id: 'itu', curves: 1.1, wear: 0.9, name: 'Itu (SP)', road: 'SP-075', lon: -47.3, lat: -23.26, pin: [-14, 2],
     length: 1150, timeLimit: 110, difficulty: 3, scale: 2.2,
     blurb: { pt: 'Em Itu tudo é grande. Inclusive o buraco. Principalmente o buraco.', en: 'In Itu everything is huge. Including potholes. Especially potholes.' },
     theme: { sky: 0x8cc8f5, horizon: 0xe9f4ff, fog: 0xd6eaf7, fogDensity: 0.0035, ground: 0x6b9e45, roadside: 'town', sun: 1.0, time: 'day' },
@@ -59,6 +76,21 @@ export const ROUTES = [
       { pt: 'ITU: AQUI ATÉ O BURACO É EXAGERADO', en: 'ITU: EVEN THE POTHOLES ARE OVERSIZED' },
       { pt: 'ORELHÃO GIGANTE A 2 km', en: 'GIANT PAYPHONE IN 2 km' },
       { pt: 'CONE TAMANHO FAMÍLIA', en: 'FAMILY-SIZE CONE' },
+    ],
+  },
+  {
+    id: 'rio', curves: 0.55, wear: 1.0, name: 'Avenida Brasil (RJ)', road: 'Av. Brasil', lon: -43.2, lat: -22.9, pin: [11, 0],
+    length: 1150, timeLimit: 100, difficulty: 3, landmark: 'cristo',
+    blurb: { pt: 'Mate gelado, biscoito de polvilho, blitz em toda esquina e o Cristo de braços abertos (pra não ver o asfalto).', en: 'Iced mate, polvilho biscuits, a police stop on every corner and Christ with open arms (so he does not see the asphalt).' },
+    theme: { sky: 0x141c33, horizon: 0x3a3b5c, fog: 0x262a40, fogDensity: 0.0045, ground: 0x4f6b3a, roadside: 'town', sun: 0.3, time: 'night' },
+    weather: { rainChance: 0.25 },
+    mix: { pothole_s: 5, pothole_m: 4, cratera: 2, lombada: 2, tartarugas: 3, seller: 5, performer: 3, drunk: 3, dog: 2, cones: 3 },
+    density: 1.2,
+    fixed: [{ at: 0.25, type: 'blitz' }, { at: 0.5, type: 'radar', limit: 70 }, { at: 0.7, type: 'obras', len: 90 }, { at: 0.88, type: 'blitz' }],
+    signs: [
+      { pt: 'AV. BRASIL: 58 km DE EMOÇÃO', en: 'AV. BRASIL: 58 km OF EXCITEMENT' },
+      { pt: 'OLHA O MATE! OLHA O BISCOITO!', en: 'ICED MATE! POLVILHO BISCUITS!' },
+      { pt: 'BLITZ A 200 m, 400 m, 600 m...', en: 'POLICE STOP IN 200 m, 400 m, 600 m...' },
     ],
   },
   {
@@ -77,6 +109,21 @@ export const ROUTES = [
     ],
   },
   {
+    id: 'lencois', curves: 0.9, wear: 1.1, name: 'Barreirinhas (MA)', road: 'MA-402 Lençóis', lon: -42.83, lat: -2.75,
+    length: 1150, timeLimit: 110, difficulty: 3, landmark: 'dunes',
+    blurb: { pt: 'Dunas brancas, lagoas azuis e areia na pista. O GPS jura que é praia.', en: 'White dunes, blue lagoons and sand on the road. The GPS swears it is a beach.' },
+    theme: { sky: 0x6fbff5, horizon: 0xfdf3dc, fog: 0xf3ead2, fogDensity: 0.0036, ground: 0xe6d8b0, roadside: 'dunes', sun: 1.25, time: 'day' },
+    weather: { rainChance: 0.05 },
+    mix: { pothole_s: 4, pothole_m: 3, cratera: 2, lombada: 2, goat: 4, donkey: 3, dog: 2, carroca: 2, seller: 2 },
+    density: 1.05,
+    fixed: [{ at: 0.3, type: 'flood', len: 45 }, { at: 0.55, type: 'radar', limit: 60 }, { at: 0.75, type: 'flood', len: 55 }],
+    signs: [
+      { pt: 'LENÇÓIS MARANHENSES: NÃO É NEVE', en: 'LENÇÓIS MARANHENSES: IT IS NOT SNOW' },
+      { pt: 'AREIA NA PISTA (E NO CARRO, E NO SAPATO...)', en: 'SAND ON THE ROAD (AND IN THE CAR, AND IN YOUR SHOES...)' },
+      { pt: 'LAGOA TEMPORÁRIA — PISTA TAMBÉM', en: 'SEASONAL LAGOON — SEASONAL ROAD TOO' },
+    ],
+  },
+  {
     id: 'quixeramobim', curves: 0.85, wear: 1.2, name: 'Quixeramobim (CE)', road: 'BR-122', lon: -39.29, lat: -5.2,
     length: 1250, timeLimit: 115, difficulty: 3,
     blurb: { pt: 'Sertão raiz: carroça, jegue, malabarista no sinal e tartaruga (a de asfalto).', en: 'Real backlands: carts, donkeys, jugglers and road studs.' },
@@ -92,6 +139,21 @@ export const ROUTES = [
     ],
   },
   {
+    id: 'transamazonica', curves: 0.6, wear: 1.6, surface: 'dirt', name: 'Transamazônica (PA)', road: 'BR-230', lon: -52.2, lat: -3.6,
+    length: 1350, timeLimit: 125, difficulty: 4,
+    blurb: { pt: 'Inaugurada em 1972. Asfaltada em: em breve. Poeira vermelha até no pensamento.', en: 'Opened in 1972. Paved: coming soon. Red dust even in your thoughts.' },
+    theme: { sky: 0xa9c6dc, horizon: 0xf0dcc0, fog: 0xd6c9b2, fogDensity: 0.0055, ground: 0x5d8a3a, roadside: 'jungle', sun: 1.1, time: 'day' },
+    weather: { rainChance: 0.15 },
+    mix: { pothole_s: 3, pothole_m: 4, cratera: 4, mud: 3, dirt: 4, truck: 3, capybara: 3, tree: 2, dog: 1, horse: 1 },
+    density: 1.15,
+    fixed: [{ at: 0.18, type: 'dirt', len: 220 }, { at: 0.42, type: 'truck' }, { at: 0.55, type: 'mud', len: 110 }, { at: 0.75, type: 'dirt', len: 200 }],
+    signs: [
+      { pt: 'TRANSAMAZÔNICA — OBRA INICIADA EM 1970', en: 'TRANS-AMAZONIAN — WORKS STARTED IN 1970' },
+      { pt: 'ASFALTO A 4.000 km', en: 'ASPHALT IN 4,000 km' },
+      { pt: 'CARRETA ATOLADA: ESPERE OU EMPURRE', en: 'TRUCK STUCK: WAIT OR PUSH' },
+    ],
+  },
+  {
     id: 'acre', curves: 1.15, wear: 1.4, name: 'Rumo ao Acre', road: 'BR-364', lon: -70.0, lat: -9.5,
     length: 1300, timeLimit: 120, difficulty: 4, fogRoute: true,
     blurb: { pt: 'Uma estrada para um lugar que talvez não exista. O GPS discorda de si mesmo.', en: 'A road to a place that may not exist. The GPS disagrees with itself.' },
@@ -104,6 +166,21 @@ export const ROUTES = [
       { pt: 'BEM-VINDO AO ACRE (?)', en: 'WELCOME TO ACRE (?)' },
       { pt: 'ACRE: 300 km. ACRE: 900 km. ACRE: ∞', en: 'ACRE: 300 km. ACRE: 900 km. ACRE: ∞' },
       { pt: 'SE VOCÊ CHEGOU ATÉ AQUI, VOCÊ NÃO CHEGOU', en: 'IF YOU GOT HERE, YOU DID NOT' },
+    ],
+  },
+  {
+    id: 'serra', curves: 2.1, hilly: 2.2, wear: 1.0, name: 'Serra do Rio do Rastro (SC)', road: 'SC-390', lon: -49.55, lat: -28.39,
+    length: 1250, timeLimit: 130, difficulty: 4,
+    blurb: { pt: 'Curva, curva, neblina, vaca, curva. 284 curvas e o freio pedindo socorro.', en: 'Bend, bend, fog, cow, bend. 284 hairpins and your brakes begging for mercy.' },
+    theme: { sky: 0xa8b8c8, horizon: 0xe2e6ea, fog: 0xd3d9df, fogDensity: 0.006, ground: 0x5f8f45, roadside: 'farm', sun: 0.7, time: 'day' },
+    weather: { rainChance: 0.3 },
+    mix: { pothole_s: 4, pothole_m: 3, cratera: 1, lombada: 1, cow: 4, horse: 2, dog: 1, tree: 2, cones: 3, seller: 1 },
+    density: 0.95,
+    fixed: [{ at: 0.3, type: 'obras', len: 80 }, { at: 0.6, type: 'radar', limit: 40 }, { at: 0.8, type: 'obras', len: 70 }],
+    signs: [
+      { pt: 'CURVA PERIGOSA (TODAS)', en: 'DANGEROUS BEND (ALL OF THEM)' },
+      { pt: 'MIRANTE: VISTA LINDA (QUANDO NÃO TEM NEBLINA. SEMPRE TEM)', en: 'VIEWPOINT: LOVELY VIEW (WHEN THERE IS NO FOG. THERE IS ALWAYS FOG)' },
+      { pt: 'USE O FREIO MOTOR. E A FÉ', en: 'USE ENGINE BRAKING. AND FAITH' },
     ],
   },
   {
