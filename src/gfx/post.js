@@ -72,7 +72,7 @@ const Grade = {
 const GRADES = {
   day: { contrast: 1.1, saturation: 1.08, lift: [0.0, 0.005, 0.015], gain: [1.03, 1.0, 0.96], vignette: 0.3, grain: 0.025 },
   dusk: { contrast: 1.12, saturation: 1.1, lift: [0.02, 0.0, 0.02], gain: [1.06, 0.98, 0.9], vignette: 0.4, grain: 0.03 },
-  night: { contrast: 1.15, saturation: 1.0, lift: [0.0, 0.01, 0.03], gain: [0.98, 1.0, 1.06], vignette: 0.5, grain: 0.045 },
+  night: { contrast: 1.08, saturation: 1.0, lift: [0.008, 0.016, 0.034], gain: [0.98, 1.0, 1.06], vignette: 0.5, grain: 0.045 },
 };
 
 export class Post {

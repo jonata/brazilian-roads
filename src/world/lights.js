@@ -97,7 +97,7 @@ export class NightLights {
     // nearest oncoming/leading AI headlights also light the road (high and up)
     this.carPool = [];
     for (let i = 0; i < (quality.name === 'high' || quality.name === 'ultra' ? 2 : 0); i++) {
-      const s = new THREE.SpotLight(0xfff0d8, 0, 40, 0.45, 0.6, 2);
+      const s = new THREE.SpotLight(0xfff0d8, 0, 40, 0.5, 1, 0.8);
       this.group.add(s, s.target);
       this.carPool.push(s);
     }
@@ -236,7 +236,7 @@ export class NightLights {
       s.position.copy(e.l.head);
       s.target.position.set(e.l.head.x, e.l.head.y - 8, e.l.z);
       s.color.copy(e.l.color);
-      s.intensity = 140;
+      s.intensity = 90;
     });
     // car lights
     const ais = [];
@@ -271,9 +271,9 @@ export class NightLights {
       if (!a) { s.intensity = 0; return; }
       const root = a.v.model.root;
       const f = new THREE.Vector3(0, 0, 1).applyQuaternion(root.quaternion);
-      s.position.copy(root.position).addScaledVector(f, a.v.model.d.len / 2).add(new THREE.Vector3(0, 0.6, 0));
-      s.target.position.copy(root.position).addScaledVector(f, 18).add(new THREE.Vector3(0, -0.8, 0));
-      s.intensity = 40;
+      s.position.copy(root.position).addScaledVector(f, a.v.model.d.len / 2 + 0.6).add(new THREE.Vector3(0, 5, 0)); // high up, or it only grazes the road
+      s.target.position.copy(root.position).addScaledVector(f, a.v.model.d.len / 2 + 9);
+      s.intensity = 60;
     });
     // beams read best from the side; seen along the axis they'd just wash over the car
     const axis = new THREE.Vector3(), to = new THREE.Vector3();

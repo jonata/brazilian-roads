@@ -212,9 +212,7 @@ export class Race {
     const msg = this.env.tick(dt, pp, progress, this.lang);
     if (msg) this.app.hud.banner(msg);
     // headlights follow the player
-    const fwd = new THREE.Vector3(0, -0.15, 1).applyQuaternion(p.model.root.quaternion);
-    this.env.headlight.position.copy(pp).add(new THREE.Vector3(0, 0.8, 0)).addScaledVector(fwd, 1.5);
-    this.env.headlight.target.position.copy(pp).addScaledVector(fwd, 20);
+    this.env.aimHeadlights(p.model.root, p.model.d.len);
     if (this.env.night) for (const v of this.vehicles) v.model.setHeadlights(true);
     const lm = this.track.group.userData.landmark?.userData.follow && this.track.group.userData.landmark;
     if (lm) {

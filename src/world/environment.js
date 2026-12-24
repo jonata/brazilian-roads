@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { createSky, sunDirection } from '../gfx/sky.js';
 import { surfaceUniforms } from '../gfx/surfaces.js';
 
+const BEAM_UP = 6;
+
 export class Environment {
   constructor(scene, renderer, route, quality) {
     this.scene = scene;
@@ -39,7 +41,7 @@ export class Environment {
     this.baseFog = th.fogDensity;
     scene.background = this.fogColor;
 
-    this.hemiBase = this.night ? 0.6 : 0.2;
+    this.hemiBase = this.night ? 1.1 : 0.2;
     // at night the route's near-black sky colour would light nothing: a cool moonlit blue-teal
     // keeps the road, the verges and the hazards readable
     this.hemi = this.night ? new THREE.HemisphereLight(0x6f8ab8, 0x2a3326, this.hemiBase) : new THREE.HemisphereLight(th.sky, th.ground, this.hemiBase);
@@ -59,10 +61,15 @@ export class Environment {
     scene.add(this.sun, this.sun.target);
     renderer.toneMappingExposure = this.night ? 1.25 : th.time === 'dusk' ? 1.0 : 0.95;
 
-    // player headlights (always exist, bright at night)
-    this.headlight = new THREE.SpotLight(0xfff2cc, this.night ? 50 : 0, 75, 0.6, 0.6, 1.6);
-    this.headlight.castShadow = false;
-    scene.add(this.headlight, this.headlight.target);
+    // player headlights, only at night: a wide low beam on the lanes in front of the car and a
+    // narrow one that reaches down the road (see aimHeadlights)
+    this.beams = [];
+    if (this.night) {
+      const reach = quality.name !== 'low'; // cheap phones pay for one light, thrown further
+      this.beams.push({ light: new THREE.SpotLight(0xffe9c0, reach ? 95 : 135, 70, 0.7, 1, 0.8), ahead: reach ? 11 : 15 });
+      if (reach) this.beams.push({ light: new THREE.SpotLight(0xfff0d2, 135, 120, 0.24, 1, 0.8), ahead: 36 });
+      for (const b of this.beams) scene.add(b.light, b.light.target);
+    }
     // at night a soft cool fill rides with the camera onto the player's car, the way a chase
     // camera's crew light would: the car stays the most readable thing on screen
     if (this.night) {
@@ -89,6 +96,18 @@ export class Environment {
     scene.add(this.rain);
     this.eventT = 20 + Math.random() * 25;
     this.flashT = 0;
+  }
+
+  // From bumper height the beams would only graze the asphalt and light nothing, so they start
+  // BEAM_UP metres above a point just past the nose and look down at the road. `length`: the car's.
+  aimHeadlights(root, length) {
+    if (!this.beams.length) return;
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(root.quaternion);
+    for (const { light, ahead } of this.beams) {
+      light.position.copy(root.position).addScaledVector(fwd, length / 2 + 0.6);
+      light.position.y += BEAM_UP;
+      light.target.position.copy(root.position).addScaledVector(fwd, length / 2 + ahead);
+    }
   }
 
   resetDrop(i, initial) {
