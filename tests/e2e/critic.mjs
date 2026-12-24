@@ -37,6 +37,7 @@ const mobile = !!opt('mobile') || !!opt('portrait');
 const browser = await pw.chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const ctx = await browser.newContext(mobile ? { ...pw.devices[opt('portrait') ? 'Pixel 7' : 'Pixel 7 landscape'] } : { viewport: { width: 1280, height: 720 } });
 const page = await ctx.newPage();
+page.setDefaultTimeout(300000); // software rendering on a busy machine is slow
 const errors = [];
 page.on('pageerror', e => errors.push('pageerror: ' + e.message + (process.env.STACK ? ' @ ' + (e.stack || '').split('\n').filter(l => !l.includes('wasm://')).slice(1, 8).join(' | ') : '')));
 page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text().slice(0, 300)); });

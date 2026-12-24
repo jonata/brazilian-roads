@@ -114,6 +114,7 @@ export class Grass {
       const x = t.xAt(u, z);
       const patch = Math.sin(x * 0.21 + Math.sin(z * 0.13) * 2) * Math.sin(z * 0.17 + x * 0.05);
       if (patch < -0.55 && rnd() < 0.8) continue;
+      if (t.padAt(u, z) && rnd() < 0.8) continue; // trodden yards
       p.set(x, t.height(x, z) - 0.03, z);
       q.setFromAxisAngle(y, rnd() * 6.28);
       const h = this.style.height * (0.5 + rnd() * 0.8 + Math.max(0, patch) * 0.6) * (Math.abs(u) < ROAD_HALF + 2.2 ? 0.6 : 1);

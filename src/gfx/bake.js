@@ -53,8 +53,9 @@ export function scatter(scene, group, transforms, { shadows = true, smooth = fal
 // Textured GLB prop scattered along the road: one InstancedMesh per part and 200 m chunk (the
 // pipeline merges parts per material, so a model is a handful of draw calls per chunk).
 // The model is normalised first: base on the ground, centred, scaled to `height` metres (or
-// `length` metres along its longest side). Cut-out foliage gets alpha testing instead of blending.
-export function scatterGLB(parent, model, transforms, { height = null, length = null, shadows = true, yaw = 0, pitch = 0, far = null, lods = null, chunk = 150 } = {}) {
+// `length` metres along its longest side); `grounded: false` keeps the model's own origin instead,
+// for buildings whose foundations belong below ground. Cut-out foliage gets alpha testing instead of blending.
+export function scatterGLB(parent, model, transforms, { height = null, length = null, shadows = true, yaw = 0, pitch = 0, far = null, lods = null, chunk = 150, grounded = true } = {}) {
   if (!model || !transforms.length) return [];
   // with `far` (the simplified copy) every chunk gets both versions; `lods` collects them for
   // updateLods() to switch by camera distance
@@ -80,7 +81,7 @@ export function scatterGLB(parent, model, transforms, { height = null, length = 
   const k = height ? height / size.y : length ? length / Math.max(size.x, size.z) : 1;
   const norm = new THREE.Matrix4().makeRotationY(yaw)
     .multiply(new THREE.Matrix4().makeScale(k, k, k))
-    .multiply(new THREE.Matrix4().makeTranslation(-center.x, -bb.min.y, -center.z));
+    .multiply(grounded ? new THREE.Matrix4().makeTranslation(-center.x, -bb.min.y, -center.z) : new THREE.Matrix4());
   const meshes = [];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   model.traverse(o => {

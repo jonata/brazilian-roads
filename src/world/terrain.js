@@ -50,6 +50,7 @@ export class Terrain {
     this.decals = [];     // surface-only wear: patches, cracks, tyre shreds, roadkill
     this.wear = route.wear ?? 1; // how worn out the asphalt is (ruts, waves, broken edges)
     this.segments = [];   // {type:'dirt'|'mud'|'flood'|'obras', z0, z1}
+    this.pads = [];       // level building plots: {side, u0, u1, z0, z1, y} (u as distance from the centerline)
     this.bucket = new Map(); // z-bucket index of features for fast height lookup
   }
 
@@ -144,7 +145,7 @@ export class Terrain {
       // the shoulder sits a few centimetres below the asphalt: dropping a wheel off the edge hurts
       y -= this.wear * 0.085 * (1 - smooth(0.25, 1.4, t)) * (0.7 + 0.3 * vnoise(z * 0.3, 4.2));
       y += vnoise(u * 0.08, z * 0.08) * 1.2 * smooth(6, 20, t);
-      return y;
+      return this.pads.length ? this.level(u, z, y) : y;
     }
     // road crown
     y += 0.06 * (1 - (au / ROAD_HALF) ** 2);
@@ -193,6 +194,24 @@ export class Terrain {
       }
     }
     return y;
+  }
+
+  // Cut and fill for the building plots: flat inside, eased back into the slope around them.
+  level(u, z, y) {
+    let sum = 0, wy = 0, top = 0;
+    for (const p of this.pads) {
+      if (u * p.side < 0 || z < p.z0 - 5 || z > p.z1 + 5) continue;
+      const au = Math.abs(u);
+      const out = Math.hypot(Math.max(0, p.u0 - au, (au - p.u1) * 0.6), Math.max(0, p.z0 - z, z - p.z1) * 0.5);
+      const w = 1 - smooth(0, 2.5, out);
+      const k = w / (1.001 - w); // a plot's own flat outweighs its neighbour's slope
+      sum += k; wy += k * p.y; top = Math.max(top, w);
+    }
+    return sum > 0 ? y + (wy / sum - y) * top : y;
+  }
+
+  padAt(u, z, margin = 0) {
+    return this.pads.find(p => u * p.side > 0 && Math.abs(u) > p.u0 - margin && Math.abs(u) < p.u1 + margin && z > p.z0 - margin && z < p.z1 + margin) || null;
   }
 
   // Road-local coordinates for a world position (u: perpendicular distance from the centerline).

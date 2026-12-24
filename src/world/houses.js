@@ -53,6 +53,83 @@ function roofTexture() {
   return roofTex;
 }
 
+// worn cement floor: trowelled grey, damp stains, a red-earth tide line, hairline cracks
+let cementTex = null;
+function cementTexture() {
+  if (cementTex) return cementTex;
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  let seed = 21; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  ctx.fillStyle = '#98928a'; ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 60; i++) {
+    const x = rnd() * 256, y = rnd() * 256, r = 12 + rnd() * 40, g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const tone = ['90,84,76', '170,163,152', '128,86,60', '66,66,58'][Math.floor(rnd() * 4)];
+    g.addColorStop(0, `rgba(${tone},${0.12 + rnd() * 0.2})`); g.addColorStop(1, `rgba(${tone},0)`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 256);
+  }
+  for (let i = 0; i < 2500; i++) { const v = 90 + rnd() * 90; ctx.fillStyle = `rgba(${v},${v - 4},${v - 12},0.35)`; ctx.fillRect(rnd() * 256, rnd() * 256, 2, 2); }
+  ctx.strokeStyle = 'rgba(45,40,36,0.7)';
+  for (let i = 0; i < 5; i++) {
+    let x = rnd() * 256, y = rnd() * 256; ctx.beginPath(); ctx.moveTo(x, y);
+    for (let k = 0; k < 8; k++) { x += (rnd() - 0.5) * 50; y += (rnd() - 0.5) * 50; ctx.lineTo(x, y); }
+    ctx.stroke();
+  }
+  cementTex = new THREE.CanvasTexture(c);
+  cementTex.colorSpace = THREE.SRGBColorSpace;
+  cementTex.wrapS = cementTex.wrapT = THREE.RepeatWrapping;
+  return cementTex;
+}
+
+// Doors and windows in each facade photo, as fractions [left, top, right, bottom]: they are set
+// back into the wall. The mercadinho's fruit crates stand in front of its doors, so it stays flat.
+const OPENINGS = {
+  bar: [[0.405, 0.367, 0.592, 0.978], [0.735, 0.375, 0.862, 0.655]],
+  house: [[0.437, 0.295, 0.565, 0.942], [0.16, 0.297, 0.258, 0.625], [0.746, 0.297, 0.842, 0.625]],
+  borracharia: [[0.338, 0.34, 0.618, 0.965]],
+  mercadinho: [],
+};
+const RECESS = 0.17, FLOOR = 0.16;
+
+// The front wall as quads: the wall around the openings, the openings pushed back, and their
+// reveals, which stretch the photo's edge pixels over the depth.
+function facadeGeometry(W, H, openings) {
+  const pos = [], uv = [], idx = [];
+  const quad = pts => { // four [u, v, z] corners, counter-clockwise seen from the visible side
+    const b = pos.length / 3;
+    for (const [u, v, z] of pts) { pos.push((u - 0.5) * W, (1 - v) * H, z); uv.push(u, 1 - v); }
+    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  };
+  const cuts = (a, b) => [...new Set([0, 1, ...openings.flatMap(o => [o[a], o[b]])])].sort((x, y) => x - y);
+  const us = cuts(0, 2), vs = cuts(1, 3);
+  for (let i = 0; i < us.length - 1; i++) for (let j = 0; j < vs.length - 1; j++) {
+    const u = (us[i] + us[i + 1]) / 2, v = (vs[j] + vs[j + 1]) / 2;
+    const z = openings.some(o => u > o[0] && u < o[2] && v > o[1] && v < o[3]) ? -RECESS : 0;
+    quad([[us[i], vs[j + 1], z], [us[i + 1], vs[j + 1], z], [us[i + 1], vs[j], z], [us[i], vs[j], z]]);
+  }
+  for (const [l, t, r, b] of openings) {
+    quad([[l, b, 0], [l, b, -RECESS], [l, t, -RECESS], [l, t, 0]]);
+    quad([[r, b, -RECESS], [r, b, 0], [r, t, 0], [r, t, -RECESS]]);
+    quad([[l, t, -RECESS], [r, t, -RECESS], [r, t, 0], [l, t, 0]]);
+    quad([[l, b, 0], [r, b, 0], [r, b, -RECESS], [l, b, -RECESS]]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// a box whose texture keeps its size in metres on every face
+function metricBox(w, h, d, tile = 2) {
+  const g = new THREE.BoxGeometry(w, h, d), p = g.attributes.position, n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) {
+    const flat = Math.abs(n.getY(i)) > 0.5, side = Math.abs(n.getX(i)) > 0.5;
+    g.attributes.uv.setXY(i, (side ? p.getZ(i) : p.getX(i)) / tile, (flat ? p.getZ(i) : p.getY(i)) / tile);
+  }
+  return g;
+}
+
 const cache = new Map();
 const mats = new Map();
 let shared = null;
@@ -64,7 +141,7 @@ function kitMaterials(kind) {
   return mats.get(kind);
 }
 function sharedMaterials() {
-  return (shared ||= { roof: new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.85 }), tankMat: new THREE.MeshStandardMaterial({ color: 0x1f5fa8, roughness: 0.5 }), plinth: new THREE.MeshStandardMaterial({ color: 0x8f8a80, roughness: 0.95 }) });
+  return (shared ||= { roof: new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.85, side: THREE.DoubleSide }), tankMat: new THREE.MeshStandardMaterial({ color: 0x1f5fa8, roughness: 0.5 }), plinth: new THREE.MeshStandardMaterial({ map: cementTexture(), roughness: 0.95 }), wood: new THREE.MeshStandardMaterial({ color: 0x4e3524, roughness: 0.85 }) });
 }
 
 // A building model: front facade on +z, base at y = 0, centred. `tank` adds the water tank.
@@ -74,12 +151,26 @@ export function houseKit(kind, tank = false) {
   const W = 8, H = W / 2.02, D = 6.5, over = 0.45, pitch = 0.42;
   // materials are shared between a kit's variants and the roof and tank between all kits, so the
   // track's merge pass can put every house of a stretch of road in a few draw calls
-  const { facade, side } = kitMaterials(kind), { roof, tankMat } = sharedMaterials();
-  const g = new THREE.Group();
-  // a rendered concrete plinth under the walls: on a slope the ground meets it, not empty air
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, 1.5, D + 0.3), sharedMaterials().plinth); plinth.position.y = -0.62; g.add(plinth);
+  const { facade, side } = kitMaterials(kind), { roof, tankMat, plinth: cement, wood } = sharedMaterials();
+  const shell = new THREE.Group(), g = new THREE.Group(); // g: everything standing on the floor
+  g.position.y = FLOOR; shell.add(g);
+  const put = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
+  // the plot is level (layout.js housePlots): a cement floor one step up, running out in front as
+  // a pavement, with a lower step at the door; it goes on underground so no edge can float
+  const veranda = kind === 'house' && !tank, walk = veranda ? 1.9 : 1.15;
+  put(metricBox(W + 0.5, FLOOR + 0.35, D + 0.25 + walk), cement, 0, -(FLOOR + 0.35) / 2, (walk - 0.25) / 2);
+  put(metricBox(1.7, 0.4, 0.42), cement, 0, -FLOOR / 2 - 0.2, D / 2 + walk + 0.2);
+  if (veranda) {
+    // alpendre: a lean-to of the same tiles on three posts
+    const run = 1.85, drop = 0.8, len = Math.hypot(run, drop);
+    const p = new THREE.PlaneGeometry(W + 0.5, len), uv = p.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (W + 0.5) / 2, uv.getY(i) * len / 2);
+    put(p, roof, 0, 3.48 - drop / 2, D / 2 + run / 2).rotation.x = -Math.PI / 2 + Math.atan2(drop, run);
+    put(new THREE.BoxGeometry(W + 0.3, 0.14, 0.1), wood, 0, 2.66, D / 2 + 1.7);
+    for (const x of [-W / 2 + 0.15, -W / 6, W / 6, W / 2 - 0.15]) put(new THREE.BoxGeometry(0.13, 2.62, 0.13), wood, x, 1.31, D / 2 + 1.7);
+  }
   // walls: front (photo), back and sides (the side strip, tiled)
-  const front = new THREE.Mesh(new THREE.PlaneGeometry(W, H), facade); front.position.set(0, H / 2, D / 2); g.add(front);
+  put(facadeGeometry(W, H, OPENINGS[kind]), facade, 0, 0, D / 2);
   const sideGeo = (w) => { const p = new THREE.PlaneGeometry(w, H); const uv = p.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * w / 1.6); return p; };
   const back = new THREE.Mesh(sideGeo(W), side); back.rotation.y = Math.PI; back.position.set(0, H / 2, -D / 2); g.add(back);
   for (const sx of [-1, 1]) { const m = new THREE.Mesh(sideGeo(D), side); m.rotation.y = sx * Math.PI / 2; m.position.set(sx * W / 2, H / 2, 0); g.add(m); }
@@ -93,6 +184,8 @@ export function houseKit(kind, tank = false) {
     m.position.set(0, H + (D / 2) * Math.tan(pitch) - rise / 2, sz * (D / 2 + over) / 2);
     g.add(m);
   }
+  // boards closing the eaves: the roof has an edge, not a paper-thin rim
+  for (const sz of [-1, 1]) put(new THREE.BoxGeometry(W + over * 2, 0.16, 0.05), wood, 0, H - over * Math.tan(pitch) - 0.07, sz * (D / 2 + over - 0.03));
   const gable = new THREE.BufferGeometry();
   const hh = (D / 2) * Math.tan(pitch);
   gable.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -D / 2, 0, 0, D / 2, 0, hh, 0], 3));
@@ -105,10 +198,10 @@ export function houseKit(kind, tank = false) {
     const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.68, 0.12, 14), t.material); lid.position.y = 0.5; t.add(lid);
     g.add(t);
   }
-  // one mesh per material: facade, walls (sides, back, gables), roof, tank
-  g.updateMatrixWorld(true);
+  // one mesh per material: facade, walls (sides, back, gables), roof, cement, wood, tank
+  shell.updateMatrixWorld(true);
   const byMat = new Map();
-  g.traverse(o => {
+  shell.traverse(o => {
     if (!o.isMesh) return;
     const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld);
     for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);

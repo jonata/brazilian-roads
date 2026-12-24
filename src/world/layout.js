@@ -1,5 +1,6 @@
 // Turns a route's obstacle mix into concrete placements and carves the terrain features.
 import { LANE_OFFSET, ROAD_HALF } from './terrain.js';
+import { terrainColumns } from './groundPhysics.js';
 
 const POTHOLES = {
   pothole_s: { r: [0.5, 0.75], depth: 0.13 },
@@ -45,8 +46,43 @@ export function planLayout(terrain, route, rnd) {
     z += step * (0.6 + rnd() * 0.8);
   }
   roadWear(terrain, route, rnd, blocked);
+  // a repair never lies across an open hole
+  const holes = terrain.features.filter(f => f.type === 'pothole');
+  // and asphalt wear needs asphalt: none on earth roads or running into an earth stretch
+  const earth = z => route.surface === 'dirt' || ['dirt', 'mud'].includes(terrain.segmentAt(z)?.type);
+  terrain.decals = terrain.decals.filter(d => !['patch', 'alligator', 'tear'].includes(d.kind) || !(earth(d.z) || earth(d.z - d.l) || earth(d.z + d.l)));
+  terrain.decals = terrain.decals.filter(d => d.kind !== 'patch' || !holes.some(f => Math.hypot(f.u - d.u, f.z - d.z) < f.r * 1.3 + Math.hypot(d.w, d.l) / 2));
+  housePlots(terrain, route, rnd);
   // roadside life that doesn't block: extra sellers/ETs at the shoulders
   return spawns;
+}
+
+// Houses per metre of roadside, and the footprint of a kit (houses.js) with its front pavement.
+const HOUSES = { farm: 0.009, town: 0.03, sertao: 0.0075, dunes: 0.011 };
+const HOUSE = { side: 4.6, front: 5.7, back: 3.8 };
+
+// Each house gets a level plot, decided before any ground exists so that the visible terrain and
+// the physics share it. Plots snap outwards to the terrain mesh's columns and overlap one row:
+// the triangles under the walls are flat, not just the samples.
+export function housePlots(terrain, route, rnd) {
+  const rate = HOUSES[route.theme?.roadside];
+  terrain.houses = [];
+  if (!rate) return;
+  const cols = terrainColumns().filter(u => u >= 9);
+  for (const side of [-1, 1]) {
+    for (let z = terrain.start + 20 + rnd() / rate; z < terrain.end - 20; z += 17 + rnd() * 2 * Math.max(0, 1 / rate - 17)) {
+      const u = 15 + rnd() * 11, h = terrain.heading(z);
+      const z1 = HOUSE.side * Math.cos(h) + HOUSE.front * Math.abs(Math.sin(h)) + 2.6;
+      const pad = {
+        side, z0: z - z1, z1: z + z1,
+        u0: cols.filter(c => c <= u - HOUSE.front).pop() ?? cols[0],
+        u1: cols.find(c => c >= u + HOUSE.back),
+        y: terrain.heightLocal(side * u, z),
+      };
+      terrain.houses.push({ u: side * u, z, side, y: pad.y, pad });
+    }
+  }
+  terrain.pads = terrain.houses.map(h => h.pad); // after sampling: plots never stack on each other
 }
 
 // The background state of a Brazilian road, on top of the scripted hazards: clusters of small

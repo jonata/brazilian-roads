@@ -152,18 +152,6 @@ export function tree(kind = 'round', scale = 1) {
   return g;
 }
 
-export function house(color = 0xf2d16b, roof = 0xb4532a, w = 6, d = 5) {
-  const g = new THREE.Group();
-  at(box(w, 2.8, d, color), 0, 1.4, 0, g);
-  const r = at(box(w + 0.6, 0.25, d + 0.6, roof), 0, 3.0, 0, g);
-  r.rotation.x = 0.0;
-  const top = at(cyl(0.01, d * 0.62, w + 0.6, roof, 4), 0, 3.6, 0, g);
-  top.rotation.z = Math.PI / 2; top.rotation.x = Math.PI / 4; top.scale.set(1, 1, 0.6);
-  at(box(1, 2, 0.06, 0x6b4a2b), 0, 1, d / 2 + 0.01, g);
-  for (const x of [-w / 3, w / 3]) at(box(1, 0.9, 0.06, 0x7fb3d5, { metalness: 0.3, roughness: 0.2 }), x, 1.7, d / 2 + 0.01, g);
-  return g;
-}
-
 export function fence(len = 10) {
   const g = new THREE.Group();
   for (let i = 0; i <= len; i += 2) at(box(0.12, 1.1, 0.12, 0x8b6a45), 0, 0.55, i - len / 2, g);

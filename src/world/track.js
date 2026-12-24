@@ -90,6 +90,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       const t = Math.abs(tcols[i % tcols.length]) - ROAD_HALF, zz = s.pos[i * 3 + 2];
       const reach = 3 + 2.5 * (0.5 + 0.5 * Math.sin(zz * 0.09 + Math.sin(zz * 0.023) * 3));
       shoulder[i * 3] = Math.max(0, Math.min(1, (reach - t) / 2.5)) * 0.95;
+      if (terrain.padAt(tcols[i % tcols.length], zz, 0.1)) shoulder[i * 3] = Math.max(shoulder[i * 3], sand ? 0.3 : 0.72); // beaten-earth yard
     }
     g.setAttribute('surf', new THREE.BufferAttribute(shoulder, 3));
     g.setIndex(new THREE.BufferAttribute(s.idx, 1));
@@ -99,7 +100,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     group.add(m);
   }
 
-  potholeDecals(group, terrain);
+  potholeDecals(group, terrain, z => route.surface === 'dirt' || ['dirt', 'mud'].includes(terrain.segmentAt(z)?.type));
   bumpDecals(group, terrain);
   wearDecals(group, terrain, quality);
 
@@ -115,40 +116,31 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     group.add(w);
     seg.waterY = w.position.y;
   }
-  // muddy pothole water: dark, mostly opaque, reflecting little (a glossy disc only mirrors the sky)
-  const holeWater = new THREE.MeshStandardMaterial({ color: 0x5a4628, roughness: 0.12, metalness: 0, envMapIntensity: 1.1, transparent: true, opacity: 0.82, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.1, 0.1) });
-  for (const f of terrain.features.filter(f => f.water)) {
-    const w = new THREE.Mesh(new THREE.CircleGeometry(f.r * 0.85, 20), holeWater);
-    w.rotation.x = -Math.PI / 2;
-    const x = terrain.xAt(f.u, f.z);
-    w.position.set(x, terrain.heightLocal(f.u, f.z) + f.depth * 0.55, f.z);
-    group.add(w);
-  }
-
   // ---- scenery (instanced) ----
   // photo-card species (flora.js) where they fit the biome, imported or procedural models otherwise
   const sideKinds = {
-    farm: [['mango', 0.22], ['cerrado', 0.1], ['ipe', 0.06], ['euca', 0.08], ['bamboo', 0.05], ['shrub', 0.12], ['palm', 0.08], ['house', 0.12], ['fence', 0.17]],
-    town: [['house', 0.42], ['mango', 0.18], ['ipe', 0.08], ['shrub', 0.1], ['palm', 0.12], ['pole', 0.1]],
-    sertao: [['mandacaru', 0.18], ['xiquexique', 0.16], ['caatinga', 0.33], ['house', 0.1], ['fence', 0.13], ['cerrado', 0.1]],
+    farm: [['mango', 0.22], ['cerrado', 0.1], ['ipe', 0.06], ['euca', 0.08], ['bamboo', 0.05], ['shrub', 0.12], ['palm', 0.08], ['fence', 0.17]],
+    town: [['mango', 0.18], ['ipe', 0.08], ['shrub', 0.1], ['palm', 0.12], ['pole', 0.1]],
+    sertao: [['mandacaru', 0.18], ['xiquexique', 0.16], ['caatinga', 0.33], ['fence', 0.13], ['cerrado', 0.1]],
     jungle: [['amazon', 0.38], ['jungle', 0.17], ['banana', 0.18], ['bamboo', 0.1], ['shrub', 0.1], ['palm', 0.07]],
     carnival: [['palm', 0.6], ['pole', 0.4]], // the sobrado rows below are the town
-    dunes: [['palm', 0.3], ['shrub', 0.35], ['fence', 0.2], ['house', 0.15]], // the dunes below are the view
+    dunes: [['palm', 0.3], ['shrub', 0.35], ['fence', 0.2]], // the dunes below are the view
   }[theme.roadside] || [['mango', 1]];
-  const buckets = {};
+  const buckets = {}, sideTotal = sideKinds.reduce((t, [, w]) => t + w, 0);
   const spacing = quality.sceneryDensity;
   for (let z = terrain.start; z < terrain.end; z += spacing) {
     for (const side of [-1, 1]) {
       if (rnd() < 0.25) continue;
-      let r = rnd(), k = sideKinds[0][0];
+      let r = rnd() * sideTotal, k = sideKinds[0][0];
       for (const [name, w] of sideKinds) { if ((r -= w) <= 0) { k = name; break; } }
-      const u = side * (k === 'house' ? 14 + rnd() * 14 : k === 'fence' ? 9.5 : k === 'pole' ? 8 : k === 'shrub' || k === 'xiquexique' ? ROAD_HALF + 2.5 + rnd() * 8 : k === 'amazon' || k === 'euca' ? 14 + rnd() * 30 : 10 + rnd() * 30);
+      const u = side * (k === 'fence' ? 9.5 : k === 'pole' ? 8 : k === 'shrub' || k === 'xiquexique' ? ROAD_HALF + 2.5 + rnd() * 8 : k === 'amazon' || k === 'euca' ? 14 + rnd() * 30 : 10 + rnd() * 30);
       const zz = z + rnd() * spacing;
+      if (terrain.padAt(u, zz, 1.5)) continue;
       const x = terrain.xAt(u, zz);
-      (buckets[k] ||= []).push({ x, y: terrain.height(x, zz) - 0.05, z: zz, rot: k === 'fence' ? terrain.heading(zz) : k === 'house' ? terrain.heading(zz) + (side > 0 ? -Math.PI / 2 : Math.PI / 2) : rnd() * 6.28, scale: k === 'house' || k === 'fence' || k === 'pole' ? 1 : 0.8 + rnd() * 0.6 });
+      (buckets[k] ||= []).push({ x, y: terrain.height(x, zz) - 0.05, z: zz, rot: k === 'fence' ? terrain.heading(zz) : rnd() * 6.28, scale: k === 'fence' || k === 'pole' ? 1 : 0.8 + rnd() * 0.6 });
     }
   }
-  const houseColors = [0xf2d16b, 0xf4a3a8, 0x9ed8e6, 0xb5e48c, 0xffffff, 0xf7b267];
+  buckets.house = terrain.houses.map(h => ({ x: terrain.xAt(h.u, h.z), y: h.y - 0.02, z: h.z, rot: terrain.heading(h.z) + (h.side > 0 ? -Math.PI / 2 : Math.PI / 2), scale: 1 }));
   const shadowsBig = quality.shadows > 0, shadowsSmall = quality.shadows > 1;
   // imported models replace the procedural ones where they exist
   // with a far set (simplified copies), chunks switch to it beyond the LOD distance
@@ -162,7 +154,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       const n = kits.length * 2;
       for (let i = 0; i < n; i++) {
         const part = list.filter((_, j) => j % n === i);
-        if (part.length) scatterGLB(group, houseKit(kits[i % kits.length], i >= kits.length), part, { shadows: shadowsBig });
+        if (part.length) scatterGLB(group, houseKit(kits[i % kits.length], i >= kits.length), part, { shadows: shadowsBig, grounded: false });
       }
     },
     palm: props.palm && (list => scatterGLB(group, props.palm, list, { height: 8.5, shadows: shadowsSmall, ...lod('palm') })),
@@ -175,10 +167,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   }
   for (const [k, list] of Object.entries(buckets)) {
     if (imported[k]) imported[k](list);
-    else if (k === 'house') {
-      // a few color variants, each instanced
-      houseColors.forEach((c, i) => scatter(group, P.house(c, i % 2 ? 0xb4532a : 0x8e3b1f), list.filter((_, j) => j % houseColors.length === i), { shadows: quality.shadows > 0 }));
-    } else if (k === 'fence') scatter(group, P.fence(spacing * 0.9), list, { shadows: false });
+    else if (k === 'fence') scatter(group, P.fence(spacing * 0.9), list, { shadows: false });
     else if (k === 'pole') {
       // tapered concrete post, a crossarm across the road with three insulators, and the wires
       // sagging from post to post along each side (all wires in one line mesh)
@@ -289,7 +278,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
         barriers.push({ x: bx, y: terrain.height(bx, bz), z: bz, rot: terrain.heading(bz), scale: 1 });
       }
     }
-    for (const [k, list] of Object.entries(rows)) { const [v, fl] = k.split('/').map(Number); scatterGLB(group, sobrado(v, fl), list, { shadows: quality.shadows > 0, chunk: 300 }); }
+    for (const [k, list] of Object.entries(rows)) { const [v, fl] = k.split('/').map(Number); scatterGLB(group, sobrado(v, fl), list, { shadows: quality.shadows > 0, chunk: 300, grounded: false }); }
     const fence = new THREE.Group();
     const steel = { metalness: 0.6, roughness: 0.4 };
     for (const y of [0.15, 1.05]) { const r = P.box(0.05, 0.05, 2.4, 0xb8bcc0, steel); r.position.set(0, y, 0); fence.add(r); }
@@ -547,20 +536,27 @@ function setPieces(group, terrain, rnd, props, theme, shadows) {
 }
 
 // Potholes as decals that follow the bowl in the road surface (the road mesh alone is too coarse
-// to draw them): photo gravel and dirt inside, darker and wetter towards the bottom, a broken
-// noisy rim and a dark crumbled ring; water-filled ones get a mirror-flat puddle. Every pothole
-// of the route is one merged mesh, a single draw call.
-function potholeDecals(group, terrain) {
+// to draw them). The outline is a noise field, not a circle; inside it a short ray march finds the
+// broken edge of the asphalt layer, so its thickness shows on the far side and hides on the near
+// one. The floor is gravel and red earth, the rim is chipped, cracks run out into the lane and the
+// wider holes hold muddy water. All potholes of the route are one merged mesh, one draw call.
+const HOLE_REACH = 1.75; // the decal's half size, in hole radii
+function potholeDecals(group, terrain, unpaved) {
   const holes = terrain.features.filter(f => f.type === 'pothole');
   if (!holes.length) return;
-  const N = 12, pos = [], uv = [], wet = [], idx = [];
+  const pos = [], uv = [], local = [], info = [], idx = [];
   for (const f of holes) {
-    const R = f.r * 1.12, base = pos.length / 3;
+    const N = f.minor ? 8 : 16, base = pos.length / 3, sz = 1 / Math.sqrt(f.sz || 1), seed = (f.z * 0.137 + 7) % 1;
+    // most of the wide ones have been collecting rain
+    const water = f.water ? 1 : f.r > 0.8 && seed < 0.6 ? 0.55 : 0;
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
-      const du = (i / N * 2 - 1) * R, dz = (j / N * 2 - 1) * R, u = f.u + du, z = f.z + dz;
+      const a = (i / N * 2 - 1) * HOLE_REACH, b = (j / N * 2 - 1) * HOLE_REACH;
+      const u = f.u + a * f.r, z = f.z + b * f.r * sz;
       pos.push(terrain.xAt(u, z), terrain.heightLocal(u, z) + 0.012, z);
-      uv.push(i / N, j / N);
-      wet.push(f.water ? 1 : 0, f.r, (f.z * 0.137) % 1);
+      uv.push(a * f.r / 1.3 + seed, b * f.r * sz / 1.3);
+      // off the asphalt there is nothing to break
+      local.push(a, b, Math.abs(u) + (unpaved(f.z) ? 100 : 0)); // +100: a hole in an earth road, no asphalt to show
+      info.push(water, f.r, seed, terrain.heading(f.z));
     }
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
@@ -570,53 +566,94 @@ function potholeDecals(group, terrain) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('hole', new THREE.Float32BufferAttribute(wet, 3));
+  g.setAttribute('local', new THREE.Float32BufferAttribute(local, 3));
+  g.setAttribute('hole', new THREE.Float32BufferAttribute(info, 4));
   g.setIndex(idx);
   g.computeVertexNormals();
   const dirt = photoSet('laterite');
-  const mat = new THREE.MeshStandardMaterial({ map: dirt.map, normalMap: dirt.normal, roughness: 0.95, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-  const tPuddle = puddleMask();
+  const mat = new THREE.MeshStandardMaterial({ map: dirt.map, normalMap: dirt.normal, roughness: 0.95, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 });
+  const tNoise = puddleMask();
   mat.onBeforeCompile = sh => {
-    sh.uniforms.tNoise = { value: tPuddle };
+    sh.uniforms.tNoise = { value: tNoise };
     sh.uniforms.uWet = surfaceUniforms.uWet;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 hole; varying vec3 vHole; varying vec2 vLocal;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvHole = hole; vLocal = uv;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 hole; attribute vec3 local; varying vec4 vHole; varying vec3 vLocal; varying vec3 vHoleW;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvHole = hole; vLocal = local; vHoleW = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D tNoise; uniform float uWet; varying vec3 vHole; varying vec2 vLocal; float gRim; float gIn; float mud;')
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D tNoise; uniform float uWet; varying vec4 vHole; varying vec3 vLocal; varying vec3 vHoleW;
+        float gFloor; float gWater;
+        const float EDGE = 0.80;
+        float noiseAt(vec2 p) { return textureLod(tNoise, p, 0.0).r; }
+        // distance from the middle with the coastline of a broken edge: bays, then teeth
+        float outline(vec2 q) {
+          vec2 s = vec2(vHole.z * 5.3, vHole.z * 2.7);
+          return length(q) + (noiseAt(q * 0.13 + s) - 0.5) * 0.95 + (noiseAt(q * 0.5 + s) - 0.5) * 0.3;
+        }
+        vec2 rand2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+        // cracks between the plates of tired asphalt: thin where two cells meet
+        float plates(vec2 p) {
+          vec2 c = floor(p), f = fract(p); float a = 8.0, b = 8.0;
+          for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+            vec2 o = vec2(float(x), float(y)); float d = length(o + rand2(c + o + floor(vHole.z * 91.0)) - f);
+            if (d < a) { b = a; a = d; } else b = min(b, d);
+          }
+          return b - a;
+        }`)
       .replace('#include <map_fragment>', `
-        vec2 q = vLocal * 2.0 - 1.0;
-        float ang = atan(q.y, q.x);
-        // ragged outline: radius wobbles with noise around the circle, different per hole
-        float wob = texture2D(tNoise, vec2(ang * 0.16 + vHole.z, vHole.z * 3.1)).r;
-        float d = length(q) / (0.80 + (wob - 0.5) * 0.36);
-        if (d > 1.0) discard;
-        // outside in: the road itself (the decal fades out), the broken asphalt's cut face (a few
-        // cm of lighter layer), its dark shadowed lip, then gravel base course and a muddy puddle
-        gIn = 1.0 - smoothstep(0.66, 0.74, d);
-        float face = smoothstep(0.72, 0.78, d) * (1.0 - smoothstep(0.84, 0.9, d));
-        gRim = smoothstep(0.62, 0.7, d) * (1.0 - smoothstep(0.74, 0.78, d));
-        vec4 dirtC = texture2D(map, vLocal * vHole.y * 1.4 + vHole.z);
-        float grain = texture2D(tNoise, vLocal * 9.0 + vHole.z).r;
-        vec3 gravel = mix(vec3(dot(dirtC.rgb, vec3(0.33))), dirtC.rgb, 0.35) * vec3(0.52, 0.47, 0.42) * (0.7 + grain * 0.6);
-        vec3 inner = gravel * mix(1.0, 0.5, smoothstep(0.6, 0.0, d));                     // darker deep down
-        mud = smoothstep(0.45, 0.7, vHole.y) * (1.0 - smoothstep(0.28 + wob * 0.12, 0.4 + wob * 0.12, d));
-        inner = mix(inner, vec3(0.045, 0.034, 0.024), mud * 0.9);
-        vec3 lip = vec3(0.03, 0.029, 0.03) * (0.8 + wob * 0.5);
-        vec3 cut = vec3(0.1, 0.092, 0.082) * (0.75 + grain * 0.5);
-        vec3 col = mix(mix(cut, lip, gRim), inner, gIn);
-        float a = max(max(gIn, gRim), face * (0.65 + grain * 0.35));
-        diffuseColor = vec4(col, a);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55, gIn * max(uWet, vHole.x));`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        float puddle = max(vHole.x * (1.0 - smoothstep(0.5, 0.7, d)), mud * 0.9) + uWet * gIn * 0.6;
-        roughnessFactor = mix(roughnessFactor, mix(0.04, 0.45, mud * (1.0 - vHole.x)), clamp(puddle, 0.0, 1.0)); // mud is a dull mirror`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal = normalize(mix(normal, nonPerturbedNormal, clamp(max(vHole.x, mud) * gIn + (1.0 - gIn) * 0.6, 0.0, 1.0)));`);
+        float earth = step(50.0, vLocal.z);
+        if (vLocal.z - earth * 100.0 > ${ROAD_HALF.toFixed(1)}) discard;
+        vec2 q = vLocal.xy;
+        float e = outline(q);
+        vec3 dirtC = texture2D(map, vMapUv).rgb;
+        float grain = texture2D(tNoise, vMapUv * 2.3).r, fine = texture2D(tNoise, vMapUv * 7.0).r;
+        vec3 col; float a = 1.0;
+        gFloor = 0.0; gWater = 0.0;
+        if (e < EDGE) {
+          // look into the hole: where does the view ray meet the asphalt's broken edge?
+          vec3 v = normalize(vHoleW - cameraPosition);
+          float ch = cos(vHole.w), shh = sin(vHole.w), thick = 0.05 + 0.05 * min(vHole.y, 1.6);
+          vec2 stepQ = vec2(v.x * ch - v.z * shh, v.z) / (max(-v.y, 0.15) * vHole.y) * thick / 6.0;
+          float hit = -1.0; vec2 p = q;
+          for (int i = 1; i <= 6; i++) { p += stepQ; if (outline(p) > EDGE) { hit = float(i) / 6.0; break; } }
+          if (hit > 0.0) {
+            // the cut face: black binder on top, paler base course with stones under it
+            col = mix(vec3(0.030, 0.029, 0.029), vec3(0.17, 0.135, 0.10), smoothstep(0.35, 0.75, hit + (fine - 0.5) * 0.6)) * (0.6 + fine * 0.8);
+            col = mix(col, dirtC * vec3(0.55, 0.5, 0.45) * (0.6 + fine * 0.8), earth);
+          } else {
+            float f = outline(p);
+            gFloor = 1.0;
+            vec3 gravel = vec3(dot(dirtC, vec3(0.33))) * vec3(1.05, 0.95, 0.82);
+            col = mix(gravel * vec3(1.1, 0.95, 0.78), dirtC * vec3(0.95, 0.88, 0.78), 0.3 + 0.2 * smoothstep(0.3, 0.7, grain) + earth * 0.4) * (0.55 + fine * 0.7);
+            col *= mix(0.45, 1.0, smoothstep(0.0, 0.22, EDGE - f));                 // shaded under the edge
+            // standing water: its own shoreline, damp earth around it
+            float shore = length(p - vec2(0.12, -0.08)) + (noiseAt(p * 0.22 + vHole.z * 9.0) - 0.5) * 1.1;
+            float level = max(vHole.x, uWet * 0.7) * 0.85;
+            col *= mix(1.0, 0.5, step(0.01, level) * (1.0 - smoothstep(level, level + 0.22, shore)));
+            gWater = step(0.01, level) * (1.0 - smoothstep(level - 0.05, level, shore));
+            col = mix(col, vec3(0.085, 0.052, 0.028), gWater * 0.85);
+          }
+          col *= 1.0 - uWet * 0.35 * (1.0 - gWater);
+        } else {
+          float out1 = e - EDGE;
+          float line = plates(q * vHole.y * 2.6 + vHole.z * 40.0);
+          float crack = (1.0 - smoothstep(0.02, 0.075, line)) * (1.0 - smoothstep(0.1, 0.62, out1 + (grain - 0.5) * 0.7));
+          crack *= 1.0 - earth * 0.45;
+          float chip = (1.0 - earth) * (1.0 - smoothstep(0.0, 0.09, out1)) * smoothstep(0.45, 0.6, fine);
+          float dust = (1.0 - smoothstep(0.0, 0.55, out1)) * smoothstep(0.42, 0.68, grain) * 0.5 * (1.0 - uWet);
+          col = mix(vec3(0.17, 0.12, 0.085), vec3(0.19, 0.18, 0.165) * (0.6 + fine * 0.7), chip);
+          col = mix(col, vec3(0.012), crack);
+          a = max(crack * 0.9, max(chip * 0.8, dust)) * (1.0 - smoothstep(1.5, 1.72, max(abs(q.x), abs(q.y))));
+          if (a < 0.02) discard;
+        }
+        diffuseColor = vec4(col, a);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.09, gWater);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(nonPerturbedNormal, normal, gFloor * (1.0 - gWater)));');
   };
   mat.customProgramCacheKey = () => 'pothole';
   const m = new THREE.Mesh(g, mat);
   m.receiveShadow = true;
+  m.renderOrder = 1; // over the patches and cracks
   group.add(m);
 }
 
@@ -708,7 +745,7 @@ function wearDecals(group, terrain, quality) {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: wearTexture(), transparent: true, alphaTest: 0.05, depthWrite: false, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -1 }));
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: wearTexture(), transparent: true, alphaTest: 0.05, depthWrite: false, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }));
     m.receiveShadow = true;
     group.add(m);
   }
@@ -774,16 +811,16 @@ function bumpDecals(group, terrain) {
   let seed = 5; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (const f of terrain.features) {
     if (f.type !== 'pothole' || f.minor || f.r < 0.7) continue;
-    for (let k = 0, n = 4 + Math.floor(f.r * 5); k < n; k++) {
-      const a = rnd() * Math.PI * 2, d = f.r * (1.0 + rnd() * 0.5), u = f.u + Math.cos(a) * d, z = f.z + Math.sin(a) * d;
+    for (let k = 0, n = 5 + Math.floor(f.r * 8); k < n; k++) {
+      const a = rnd() * Math.PI * 2, d = f.r * (0.85 + rnd() * rnd() * 1.3), u = f.u + Math.cos(a) * d, z = f.z + Math.sin(a) * d;
       if (Math.abs(u) > ROAD_HALF) continue;
       const x = terrain.xAt(u, z);
-      chunks.push({ x, y: terrain.heightLocal(u, z), z, rot: rnd() * 6.28, scale: 0.5 + rnd() * 1.1 });
+      chunks.push({ x, y: terrain.heightLocal(u, z), z, rot: rnd() * 6.28, scale: 0.3 + rnd() * rnd() * 1.3 });
     }
   }
   const chunk = new THREE.Group();
-  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.07, 0), new THREE.MeshStandardMaterial({ color: 0x2a2a2b, roughness: 0.95, flatShading: true }));
-  rock.scale.set(1.4, 0.45, 1); rock.position.y = 0.01; chunk.add(rock);
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.07, 0), new THREE.MeshStandardMaterial({ color: 0x57544e, roughness: 0.95, flatShading: true }));
+  rock.scale.set(1.3, 0.7, 0.9); rock.position.y = 0.02; chunk.add(rock);
   scatter(group, chunk, chunks, { shadows: false });
 }
 

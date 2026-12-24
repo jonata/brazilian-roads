@@ -43,14 +43,8 @@ export function roadTexture(opts = {}) {
   ctx.fillStyle = g;
   ctx.fillRect(x(-6), 0, x(6) - x(-6), H);
   speckle(ctx, W, H, 9000, ['#2f3033', '#55565a', '#3a3b3e', '#5d5c58'], 2.2);
-  // patches ("operação tapa-buraco")
-  for (let i = 0; i < 7; i++) {
-    ctx.fillStyle = Math.random() < 0.5 ? '#2b2c2e' : '#505154';
-    const px = x(-5 + Math.random() * 10), py = Math.random() * H;
-    ctx.beginPath();
-    ctx.ellipse(px, py, 10 + Math.random() * 30, 8 + Math.random() * 20, Math.random() * 3, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  // no patches here: anything in this texture repeats every 10 m, and a repeated dark blob reads
+  // as a hole. Repairs are decals (track.js wearDecals).
   // cracks
   ctx.strokeStyle = 'rgba(20,20,20,0.7)';
   ctx.lineWidth = 1.2;
