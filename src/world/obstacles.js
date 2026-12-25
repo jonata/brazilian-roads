@@ -634,11 +634,13 @@ export class Obstacles {
     const z = s.z;
     e.cycle = 0;
     const worker = createCharacter('worker', this.rnd);
-    worker.play('signal');
+    worker.play('paddle');
     this.addStatic(worker.root, z - 2, (s.side || 1) * -(ROAD_HALF - 0.4), (s.side || 1) * Math.PI / 2);
     e.worker = worker;
+    // the flagger looks across the road, the sign at the cars coming
+    for (const c of worker.carried || []) c.yaw = Math.PI - (s.side || 1) * Math.PI / 2;
     e.paddle = worker.extras.userData.paddle;
-    e.sign = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.25), new THREE.MeshBasicMaterial({ map: signTexture('PARE', { bg: '#d62828', w: 256, h: 128 }), side: THREE.DoubleSide }));
+    e.sign = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.21), new THREE.MeshBasicMaterial({ map: signTexture('PARE', { bg: '#d62828', w: 256, h: 128 }), side: THREE.DoubleSide }));
     e.signGo = signTexture(this.lang === 'en' ? 'GO' : 'SIGA', { bg: '#2a9d8f', w: 256, h: 128 });
     e.signStop = e.sign.material.map;
     e.paddle.add(e.sign);
@@ -657,7 +659,7 @@ export class Obstacles {
         }
       }
       for (let i = 0; i < 2; i++) {
-        const w = createCharacter('worker', this.rnd);
+        const w = createCharacter('worker', this.rnd, { paddle: false });
         w.play(i ? 'idle' : 'sit'); // one works, the other supervises
         this.addStatic(w.root, z + 25 + i * 30, side * (LANE_OFFSET + 1));
         (e.extraWorkers ||= []).push(w);

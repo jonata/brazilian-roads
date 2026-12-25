@@ -62,12 +62,3 @@ logos are not altered.
 | Horse (Ultimate Animated Animals) | Quaternius | https://poly.pizza/m/qvTrSG9pZF | CC0 1.0 |
 | Donkey (Ultimate Animated Animals) | Quaternius | https://poly.pizza/m/qmX6nhnvp7 | CC0 1.0 |
 | Shiba Inu, used for the caramelo dog (Ultimate Animated Animals) | Quaternius | https://poly.pizza/m/y4wdQpg767 | CC0 1.0 |
-| Casual Character (Ultimate Animated Character Pack) | Quaternius | https://poly.pizza/m/kZ3DmIoGip | CC0 1.0 |
-| Woman Casual (Ultimate Animated Character Pack) | Quaternius | https://poly.pizza/m/jpKRgGDxhk | CC0 1.0 |
-| Farmer (Ultimate Animated Character Pack) | Quaternius | https://poly.pizza/m/7pn3R6hPvE | CC0 1.0 |
-| Man (Ultimate Animated Character Pack) | Quaternius | https://poly.pizza/m/HMnuH5geEG | CC0 1.0 |
-| Punk (Ultimate Animated Character Pack) | Quaternius | https://poly.pizza/m/djXoqejw6w | CC0 1.0 |
-| Woman (Ultimate Animated Character Pack) | Quaternius | https://poly.pizza/m/AQsd9ngvKU | CC0 1.0 |
-| Woman in Dress (Ultimate Animated Character Pack) | Quaternius | https://poly.pizza/m/zMyPlQXBzq | CC0 1.0 |
-| Worker (Ultimate Animated Character Pack) | Quaternius | https://poly.pizza/m/Yg2bQZO6Hj | CC0 1.0 |
-| Worker (Ultimate Animated Character Pack) | Quaternius | https://poly.pizza/m/E8079Ahx7k | CC0 1.0 |

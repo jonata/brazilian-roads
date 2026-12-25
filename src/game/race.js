@@ -5,7 +5,7 @@ import { Terrain, mulberry32, LANE_OFFSET } from '../world/terrain.js';
 import { planLayout } from '../world/layout.js';
 import { buildGroundColliders } from '../world/groundPhysics.js';
 import { buildTrack } from '../world/track.js';
-import { setCharacterNight } from '../world/characters.js';
+import { setCharacterNight, prepareCharacters } from '../world/characters.js';
 import { Obstacles } from '../world/obstacles.js';
 import { Environment } from '../world/environment.js';
 import { Particles } from '../fx/particles.js';
@@ -83,6 +83,9 @@ export class Race {
     setCharacterNight(this.env.night);
     this.obstacles = new Obstacles({ scene, world, R, terrain, route: this.route, particles: this.particles, audio: this.audio, lang: this.lang, race: this });
     this.obstacles.spawnAll(spawns);
+    // the people this route will bring, dressed now rather than when they come into view
+    const cast = { seller: 'seller', performer: 'performer', drunk: 'drunk', blitz: 'police', obras: 'worker', pareesiga: 'worker', pothole_picnic: 'picnic', truck: 'seller' };
+    const extras = await prepareCharacters([...new Set(spawns.map(s => cast[s.type]).filter(Boolean))], frame, this.app.renderer);
     progress(0.7);
 
     // grid: player starts at the back (the impatient driver is right behind you)
@@ -131,7 +134,9 @@ export class Race {
     this.resize();
     // compile shaders up-front to avoid hitches on the first frames
     this.rig.update(0.016, this.player);
+    scene.add(...extras);
     this.app.renderer.compile(scene, this.camera);
+    scene.remove(...extras);
     progress(1);
     this.state = 'countdown';
     this.countdown = 3.5;

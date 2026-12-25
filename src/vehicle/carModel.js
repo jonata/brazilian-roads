@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { box, cyl, sphere, mat, ladderRack } from '../world/props.js';
 import { vehicleDims, groundClearance } from './carPhysics.js';
 import { createCharacter } from '../world/characters.js';
+import { helmetMesh } from '../world/kit.js';
 
 const glass = () => new THREE.MeshPhysicalMaterial({ color: 0x0a0e12, metalness: 0, roughness: 0.03, ior: 1.5, specularIntensity: 1, envMapIntensity: 1.5 });
 const chrome = () => new THREE.MeshStandardMaterial({ color: 0xd8d8d8, metalness: 1, roughness: 0.12 });
@@ -346,7 +347,7 @@ export class CarModel {
     const t = add(box(0.16, 0.08, 0.04, 0xaa1010), 0, hb + 0.8, -d.len / 2 + 0.05);
     t.material = new THREE.MeshStandardMaterial({ color: 0xaa1010, emissive: 0xff1010, emissiveIntensity: 0.3 });
     this.lights.rear.push(t);
-    const c = createCharacter('rider', rand, {});
+    const c = createCharacter('rider', rand, { wear: def.id === 'fazer' ? 'biker' : 'courier', helmet: { cg160: 0xb3261e, fazer: 0x2458b8, biz: 0xe9e6de }[def.id] });
     if (c.arms) {
       c.play('sit');
       c.update(0.01);
@@ -361,14 +362,7 @@ export class CarModel {
       const py = c.root.worldToLocal(pelvis.getWorldPosition(new THREE.Vector3())).y * 0.9;
       c.root.position.y = hb + 0.72 - py;
     }
-    // helmet
-    const helmet = sphere(0.19, def.id === 'cg160' ? 0xd62828 : 0x111111, 20, { roughness: 0.25, metalness: 0.2 });
-    const visor = sphere(0.172, 0x0b0d10, 20, { roughness: 0.05, metalness: 0.6 });
-    visor.scale.set(0.95, 0.42, 0.6); visor.position.set(0, -0.01, 0.1);
-    helmet.add(visor);
-    helmet.position.y = c.body ? 0.03 : 0.12; // skinned: the holder already sits on the head bone
-    if (c.body) helmet.scale.setScalar(0.82);
-    c.head.add(helmet);
+    if (!c.body) { const h = helmetMesh(def.id === 'cg160' ? 0xb3261e : 0x15171b); h.position.y = 0.08; c.head.add(h); }
     this.body.add(c.root);
     this.driver = c;
     this.cockpit = new THREE.Vector3(0, hb + 1.55, -0.05);
@@ -472,12 +466,30 @@ export class CarModel {
     const rack = this.body.children.find(o => o.userData.keepWithGLB);
     if (rack) this.mountRack(rack, scene);
     this.fitLamps(scene, ground, h);
+    if (this.def.stand) this.foldStand(scene, this.def.stand);
     if (rider) this.fitRider(scene, this.def.grip);
     this.setupDents(scene);
     this.fitCameras(scene);
     // imported cars bring their own wheels, named or not (the pipeline merges unnamed parts per
     // material), so the procedural ones would show as a second, offset set
     if (scene.userData.wheels !== false) this.wheels.forEach(w => (w.visible = false));
+  }
+
+  // The imported bikes are parked on their stands: drop those triangles (between the wheels, under
+  // the frame), the bike is ridden.
+  foldStand(scene, [z0, z1, y]) {
+    this.root.updateMatrixWorld(true);
+    const toBody = this.body.matrixWorld.clone().invert(), v = new THREE.Vector3();
+    scene.traverse(o => {
+      if (!o.isMesh || !o.geometry.index) return;
+      const pos = o.geometry.attributes.position, m = o.matrixWorld.clone().premultiply(toBody), low = new Uint8Array(pos.count); // 1 below the line, 2 well below it
+      let any = false;
+      for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(m); if (v.y < y && v.z > z0 && v.z < z1) { low[i] = v.y < y - 0.1 ? 2 : 1; any = true; } }
+      if (!any) return;
+      const idx = o.geometry.index, keep = [];
+      for (let i = 0; i < idx.count; i += 3) { const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2); if (!(low[a] && low[b] && low[c]) && low[a] < 2 && low[b] < 2 && low[c] < 2) keep.push(a, b, c); }
+      if (keep.length < idx.count) { o.geometry = o.geometry.clone(); o.geometry.setIndex(keep); }
+    });
   }
 
   // Put the skinned rider on the bike: the pelvis on the seat surface (a ray straight down finds
@@ -531,6 +543,20 @@ export class CarModel {
         const ang = Math.atan2(cur.clone().cross(pole).dot(axis), cur.dot(pole));
         turn(a.u, new Q().setFromAxisAngle(axis, ang));
       }
+    }
+    // eyes on the road: undo the torso's lean at the neck and the head
+    const ahead = at(bone('Head')).sub(at(bone('neck_01')));
+    const lean = Math.atan2(ahead.z, ahead.y) - 0.12;
+    for (const [n, k] of [['neck_01', 0.55], ['Head', 0.45]]) turn(bone(n), new Q().setFromAxisAngle(new V(1, 0, 0), -lean * k));
+    // feet on the pegs, knees out against the tank, soles level
+    const foot = this.def.foot;
+    if (foot) for (const [e, s] of [['_l', 1], ['_r', -1]]) {
+      const leg = { u: bone('thigh' + e), l: bone('calf' + e), h: bone('foot' + e), side: s }, ball = bone('ball' + e);
+      if (!leg.u || !leg.l || !leg.h || !ball) continue;
+      const goal = c.root.worldToLocal(this.body.localToWorld(new V(foot[0] * s, foot[1], foot[2])));
+      c.reach(leg, goal, [s * 0.35, 0.5, 1]);
+      upd();
+      turn(leg.h, new Q().setFromUnitVectors(at(ball).sub(at(leg.h)).normalize(), new V(s * 0.12, -0.5, 1).normalize()));
     }
   }
 
