@@ -307,9 +307,17 @@ button.big { background: var(--yellow); font-size: 30px; padding: 12px 34px; }
   .results > .row { margin-top: 6px; }
 }
 @media (max-height: 500px) {
-  .garage { left: 10px; top: 10px; bottom: 10px; width: 360px; }
-  .stat { margin: 2px 0; font-size: 12px; }
-  .vname { font-size: 26px; }
+  .garage { left: max(10px, var(--safe-l)); top: 6px; bottom: 8px; width: 360px; }
+  .garage h2 { font-size: 22px; line-height: 1; margin: 0 0 5px; }
+  .garage .vcard { padding: 6px 12px; }
+  .vkind { margin: 2px 0 4px; font-size: 12px; }
+  .stat { margin: 0; font-size: 12px; line-height: 16px; }
+  .stat b { font-size: 15px; }
+  .locked { margin-top: 3px; font-size: 12px; }
+  .legend-tag { font-size: 14px; padding: 1px 6px; }
+  .carousel { margin-top: 8px; }
+  .garage .row { margin-top: 6px; }
+  .vname { font-size: 24px; }
   .main-menu nav { gap: 8px; margin-top: 10px; }
   button.big { font-size: 24px; padding: 8px 22px; }
   button { font-size: 18px; padding: 6px 14px; }

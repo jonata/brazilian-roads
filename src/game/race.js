@@ -347,11 +347,12 @@ export class Race {
     const seg = (this._seg ||= new THREE.Vector3()).subVectors(car, cam), len2 = seg.lengthSq();
     const tmp = (this._tmpP ||= new THREE.Vector3());
     for (const e of this.obstacles.entities) {
-      const root = e.person?.c?.root || e.c?.root;
+      const root = e.person?.c?.root || e.c?.root || (e.kind && e.mesh);
       if (!root || !root.parent) continue;
       root.getWorldPosition(tmp).y += 0.9;
       const k = THREE.MathUtils.clamp(tmp.clone().sub(cam).dot(seg) / len2, 0, 1);
-      const blocking = k > 0 && k < 0.92 && tmp.distanceTo(cam.clone().addScaledVector(seg, k)) < 1.3;
+      // in the way, or right under the camera, where it would fill a corner of the screen
+      const blocking = (k > 0 && k < 0.92 && tmp.distanceTo(cam.clone().addScaledVector(seg, k)) < 1.3) || Math.hypot(tmp.x - cam.x, tmp.z - cam.z) < 2.2;
       if (blocking && root.visible) { root.visible = false; root.userData.sightHidden = true; }
       else if (!blocking && root.userData.sightHidden) { root.visible = true; root.userData.sightHidden = false; }
     }

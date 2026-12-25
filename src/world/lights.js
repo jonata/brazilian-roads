@@ -236,7 +236,7 @@ export class NightLights {
       s.position.copy(e.l.head);
       s.target.position.set(e.l.head.x, e.l.head.y - 8, e.l.z);
       s.color.copy(e.l.color);
-      s.intensity = 90;
+      s.intensity = 50; // more burns out a white roof passing underneath
     });
     // car lights
     const ais = [];

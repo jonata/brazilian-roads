@@ -12,6 +12,7 @@ import { HOUSE_KITS, houseKit, sobrado } from './houses.js';
 import crowd1 from './img/crowd1.webp';
 import crowd2 from './img/crowd2.webp';
 import { ROAD_HALF, mulberry32 } from './terrain.js';
+import { mound, roadStrip } from './drape.js';
 
 const BILLBOARDS = {
   pt: [
@@ -109,12 +110,8 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   for (const seg of terrain.segments.filter(s => s.type === 'flood')) {
     const len = seg.z1 - seg.z0;
     const zm = (seg.z0 + seg.z1) / 2;
-    const w = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2 + 3, len - 10, 1, 8), waterMat);
-    w.rotation.x = -Math.PI / 2;
-    w.position.set(terrain.cx(zm), terrain.base(zm) - 0.08, zm);
-    w.rotation.z = -terrain.heading(zm);
-    group.add(w);
-    seg.waterY = w.position.y;
+    seg.waterY = terrain.base(zm) - 0.08;
+    group.add(new THREE.Mesh(roadStrip(terrain, zm, len - 10, ROAD_HALF + 1.5, { y: seg.waterY, dz: 3, du: 5 }), waterMat));
   }
   // ---- scenery (instanced) ----
   // photo-card species (flora.js) where they fit the biome, imported or procedural models otherwise
@@ -421,26 +418,20 @@ function landmark(kind, terrain, rnd, night) {
     // dune fields beyond the shoulders, lagoons of rain water caught between them
     const sand = flat(0xf2ead6, { roughness: 1 });
     const water = new THREE.MeshStandardMaterial({ color: 0x2f8fb8, roughness: 0.08, metalness: 0.2 });
-    const dune = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
-    const pool = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
     const dunes = [], pools = [];
     for (let z = terrain.start + 40; z < terrain.end; z += 45 + rnd() * 40) {
       for (const side of [-1, 1]) {
         if (rnd() < 0.2) continue;
-        const u = side * (38 + rnd() * 70), x = terrain.xAt(u, z);
-        const m = new THREE.Matrix4().compose(new THREE.Vector3(x, terrain.height(x, z) - 2, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd() * 3, 0)), new THREE.Vector3(45 + rnd() * 60, 6 + rnd() * 9, 24 + rnd() * 30));
-        dunes.push(m);
-        if (rnd() < 0.55) {
-          const pu = u + side * (22 + rnd() * 10), px = terrain.xAt(pu, z + 25);
-          pools.push(new THREE.Matrix4().compose(new THREE.Vector3(px, terrain.height(px, z + 25) + 0.15, z + 25), new THREE.Quaternion(), new THREE.Vector3(9 + rnd() * 12, 1, 6 + rnd() * 8)));
-        }
+        const u = side * (38 + rnd() * 70);
+        dunes.push(mound(terrain, u, z, { yaw: rnd() * 3, rx: 45 + rnd() * 60, rz: 24 + rnd() * 30, h: 6 + rnd() * 9 }));
+        if (rnd() < 0.55) pools.push(mound(terrain, u + side * (22 + rnd() * 10), z + 25, { rx: 9 + rnd() * 12, rz: 6 + rnd() * 8, lift: 0.15 }));
       }
     }
-    for (const [geo, m, list] of [[dune, sand, dunes], [pool, water, pools]]) {
-      const im = new THREE.InstancedMesh(geo, m, list.length);
-      list.forEach((mat, i) => im.setMatrixAt(i, mat));
-      im.receiveShadow = true;
-      g.add(im);
+    for (const [list, m] of [[dunes, sand], [pools, water]]) {
+      if (!list.length) continue;
+      const o = new THREE.Mesh(mergeGeometries(list), m);
+      o.receiveShadow = true;
+      g.add(o);
     }
   }
   return g;

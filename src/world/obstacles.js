@@ -10,6 +10,7 @@ import { naturalTree } from './trees.js';
 const bananaMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
 import { createCharacter } from './characters.js';
 import { place } from './track.js';
+import { roadStrip } from './drape.js';
 import { ROAD_HALF, LANE_OFFSET, mulberry32 } from './terrain.js';
 import { groups, GROUP_OBSTACLE, GROUP_GROUND, GROUP_DEBRIS, groundClearance } from '../vehicle/carPhysics.js';
 import { CarModel } from '../vehicle/carModel.js';
@@ -518,18 +519,9 @@ export class Obstacles {
     e.stopped = new Set();
     e.passed = new Set();
     e.z0 = s.z - 10; e.z1 = s.z + 2;
-    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2, 0.5), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }));
-    stripe.rotation.x = -Math.PI / 2;
-    const p = this.worldPos(s.z + 2, 0);
-    stripe.position.set(p.x, p.y + 0.03, p.z);
-    stripe.rotation.z = -this.terrain.heading(s.z);
-    this.scene.add(stripe);
-    const text = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.6), new THREE.MeshStandardMaterial({ map: signTexture(label, { bg: '#00000000', fg: '#ffffff', border: '#00000000', w: 512, h: 128 }), transparent: true }));
-    text.rotation.x = -Math.PI / 2;
-    const tp = this.worldPos(s.z - 4, 0);
-    text.position.set(tp.x, tp.y + 0.04, tp.z);
-    text.rotation.z = Math.PI - this.terrain.heading(s.z);
-    this.scene.add(text);
+    const paint = { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 };
+    this.scene.add(new THREE.Mesh(roadStrip(this.terrain, s.z + 2, 0.5, ROAD_HALF - 0.3), new THREE.MeshStandardMaterial({ color: 0xd8d5cc, roughness: 0.8, ...paint })));
+    this.scene.add(new THREE.Mesh(roadStrip(this.terrain, s.z - 4, 1.6, 3), new THREE.MeshStandardMaterial({ map: signTexture(label, { bg: '#00000000', fg: '#ffffff', border: '#00000000', w: 512, h: 128 }), transparent: true, depthWrite: false, ...paint })));
   }
 
   // The checkpoint's patrol car: the Palio model in white with the PM's blue band and lettering
