@@ -183,11 +183,11 @@ export function chargerBoard() {
     });
     return list;
   }));
-  const face = new THREE.Mesh(once('chargerFace', () => new THREE.PlaneGeometry(0.34, 0.22)), label('charger', 256, 166, x => {
+  const face = new THREE.Mesh(once('chargerFace', () => mergeGeometries([new THREE.PlaneGeometry(0.34, 0.22).translate(0, 0, 0.008), new THREE.PlaneGeometry(0.34, 0.22).translate(0, 0, 0.008).rotateY(Math.PI)])), label('charger', 256, 166, x => {
     x.fillStyle = '#c49a64'; x.fillRect(0, 0, 256, 166); x.fillStyle = 'rgba(90,60,30,0.22)'; for (let y = 3; y < 166; y += 8) x.fillRect(0, y, 256, 2);
     x.textAlign = 'center'; x.fillStyle = '#161616'; x.font = `bold 52px ${FONT}`; x.fillText('CARREGADOR', 128, 62); x.fillStyle = '#c81d25'; x.font = `bold 84px ${FONT}`; x.fillText('R$ 10', 128, 142);
   }));
-  face.position.set(0, 0.4, 0.008);
+  face.position.set(0, 0.4, 0); // lettered on both sides: sellers walk both ways
   g.add(face);
   return g;
 }

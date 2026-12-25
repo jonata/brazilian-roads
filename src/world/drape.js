@@ -27,6 +27,24 @@ export function mound(terrain, u, z, { yaw = 0, rx, rz, h = 0, lift = 0 }) {
   return g;
 }
 
+// Height of a mound's surface at a point, or -Infinity beside it: what stands on a dune must be
+// planted on its sand, not on the ground buried underneath. Read from the faces themselves.
+export function moundTop(geo, x, z) {
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  if (x < bb.min.x || x > bb.max.x || z < bb.min.z || z > bb.max.z) return -Infinity;
+  const p = geo.attributes.position.array, ix = geo.index.array;
+  for (let i = 0; i < ix.length; i += 3) {
+    const a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3;
+    const d = (p[b + 2] - p[c + 2]) * (p[a] - p[c]) + (p[c] - p[b]) * (p[a + 2] - p[c + 2]);
+    if (Math.abs(d) < 1e-9) continue;
+    const u = ((p[b + 2] - p[c + 2]) * (x - p[c]) + (p[c] - p[b]) * (z - p[c + 2])) / d;
+    const v = ((p[c + 2] - p[a + 2]) * (x - p[c]) + (p[a] - p[c]) * (z - p[c + 2])) / d;
+    if (u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) return u * p[a + 1] + v * p[b + 1] + (1 - u - v) * p[c + 1];
+  }
+  return -Infinity;
+}
+
 // A strip across the road centred on z that follows its curve and surface: painted lines and
 // lettering (read by a driver heading up the road), or water at a fixed height with `y`.
 export function roadStrip(terrain, z, len, half, { y = null, lift = 0.02, dz = 0.25, du = 0.5 } = {}) {

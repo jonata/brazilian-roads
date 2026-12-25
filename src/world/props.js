@@ -2,6 +2,7 @@
 // Static props merge their plain parts into one mesh (mergePlain); imported scenery models come
 // in through assets.js loadProps and bake.js scatterGLB.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mergePlain } from '../gfx/bake.js';
 import { floraCard } from './flora.js';
 import { signTexture, warningTexture } from '../gfx/textures.js';
@@ -281,17 +282,44 @@ export function dog(sleeping = true) {
 // ---------- obstacles ----------
 export function fallenTree(len = 6) {
   const g = new THREE.Group();
-  const log = at(cyl(0.35, 0.45, len, 0x6b4f33, 8), 0, 0.4, 0, g);
-  log.rotation.z = Math.PI / 2;
-  // the crown is photo foliage (the same cards as the roadside trees), tipped over with the trunk
-  for (let i = 0; i < 2; i++) {
-    const crown = floraCard(i ? 'shrub' : 'mango').clone();
-    crown.scale.setScalar(i ? 2.2 : 4.5);
-    crown.rotation.set(0, i * 1.2, -Math.PI / 2 + 0.25);
-    crown.position.set(len / 2 - 0.3 - i * 0.9, 0.5 + i * 0.2, (i - 0.5) * 0.6);
-    g.add(crown);
+  const bark = 0x54453a, rand = i => { const v = Math.sin(i * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
+  // the trunk lies along x, torn out of the ground at -x, its roots still holding a disc of earth
+  at(cyl(0.24, 0.42, len, bark, 12), 0, 0.4, 0, g).rotation.z = -Math.PI / 2;
+  const clod = new THREE.SphereGeometry(1, 18, 12), cp = clod.attributes.position;
+  for (let i = 0; i < cp.count; i++) {
+    const [x, y, z] = [cp.getX(i), cp.getY(i), cp.getZ(i)], k = 1 + 0.16 * Math.sin(y * 7 + z * 3) + 0.12 * Math.sin(z * 11 - y * 4 + x * 5);
+    cp.setXYZ(i, x * k * 0.32, y * k * 0.8, z * k * 0.95);
   }
-  return g;
+  clod.computeVertexNormals();
+  at(new THREE.Mesh(clod, mat(0x4a2f20, { roughness: 1 })), -len / 2, 0.5, 0, g);
+  const limb = (from, to, r0, r1) => {
+    const d = to.clone().sub(from), m = at(cyl(r1, r0, d.length(), bark, 7), ...from.clone().add(to).multiplyScalar(0.5).toArray(), g);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  };
+  for (let i = 0; i < 9; i++) {
+    const a = i / 9 * 6.283 + rand(i) * 0.4, r = 0.95 + rand(i + 20) * 0.5;
+    limb(new THREE.Vector3(-len / 2, 0.55, 0), new THREE.Vector3(-len / 2 - 0.3 - rand(i + 40) * 0.4, Math.max(0.05, 0.55 + Math.sin(a) * r), Math.cos(a) * r), 0.1, 0.03);
+  }
+  // branches fan out of the top end, each with bunches of leaves along it: a crown with depth from
+  // every side instead of one flat picture of a tree
+  const base = new THREE.Vector3(len * 0.2, 0.45, 0), leaves = [], leaf = floraCard('shrub').children[0];
+  for (let i = 0; i < 11; i++) {
+    const a = i / 11 * Math.PI, out = 1.1 + rand(i + 60) * 0.9;
+    const from = base.clone().setX(base.x + (i % 4) * len * 0.09);
+    const tip = new THREE.Vector3(from.x + 0.9 + rand(i + 80) * 1.6, 0.25 + Math.sin(a) * out, Math.cos(a) * out * 1.25);
+    limb(from, tip, 0.09, 0.025);
+    // the pictures' straight bottom edge stays inside the crown, their ragged tops point out of it
+    for (const k of [0.4, 0.65, 0.9]) {
+      const c = from.clone().lerp(tip, k), s = 0.75 + rand(i * 3 + k * 10) * 0.45;
+      const dir = tip.clone().sub(base).add(new THREE.Vector3(rand(i + k * 31) - 0.5, rand(i + k * 17) * 0.7, rand(i + k * 47) - 0.5).multiplyScalar(1.2)).normalize();
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(i + k * 71) * 6.28));
+      leaves.push(leaf.geometry.clone().translate(0, -0.12, 0).applyMatrix4(new THREE.Matrix4().compose(c, q, new THREE.Vector3(s * 0.45, s, s * 0.45))));
+    }
+  }
+  const crown = new THREE.Mesh(mergeGeometries(leaves), leaf.material);
+  crown.castShadow = true;
+  g.add(crown);
+  return mergePlain(g);
 }
 
 // A tilápia: lathe-turned silver body with a darker back, forked tail, dorsal fin, eyes.

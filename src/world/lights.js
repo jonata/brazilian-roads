@@ -150,7 +150,7 @@ export class NightLights {
     scatter(this.group, pole, this.lamps.map(l => ({ x: l.base.x, y: l.base.y, z: l.base.z, rot: l.side > 0 ? -Math.PI / 2 : Math.PI / 2 })), { shadows: false });
     // glowing heads (HDR colour so bloom catches them)
     const n = this.lamps.length;
-    const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.05, 0.6), new THREE.MeshBasicMaterial({ color: 0xffffff }), n);
+    const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8).scale(0.17, 0.09, 0.32), new THREE.MeshBasicMaterial({ color: 0xffffff }), n);
     const shafts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 3.4, 7.4, 20, 1, true), shaftMaterial(new THREE.Color(1, 1, 1), 0.05), n);
     const glows = new THREE.InstancedMesh(new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -1 }), n);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), c = new THREE.Color();

@@ -2,7 +2,7 @@
 // surface, and no dune edge hangs above the ground it stands on or reaches the asphalt.
 import assert from 'node:assert/strict';
 import { Terrain, ROAD_HALF } from '../src/world/terrain.js';
-import { mound, roadStrip } from '../src/world/drape.js';
+import { mound, moundTop, roadStrip } from '../src/world/drape.js';
 import { ROUTES } from '../src/data/routes.js';
 
 for (const route of ROUTES) {
@@ -31,5 +31,21 @@ for (const route of ROUTES) {
       }
     }
   }
+}
+// what is planted on a dune stands on its sand, and only dunes that cover a spot raise it
+{
+  const t = new Terrain(ROUTES.find(r => r.landmark === 'dunes'), 7);
+  let over = 0;
+  for (let z = 80; z < t.length; z += 90) for (const side of [-1, 1]) {
+    const geo = mound(t, side * 50, z, { yaw: z, rx: 70, rz: 40, h: 12 }), p = geo.attributes.position.array, ix = geo.index.array;
+    for (let i = 0; i < ix.length; i += 9) {
+      const at = k => (p[ix[i] * 3 + k] + p[ix[i + 1] * 3 + k] + p[ix[i + 2] * 3 + k]) / 3;
+      const top = moundTop(geo, at(0), at(2));
+      // the faces overlap a little where the dune dives under the verge; elsewhere the match is exact
+      if (at(1) > t.height(at(0), at(2))) { assert.ok(Math.abs(top - at(1)) < 0.01, `planted ${(top - at(1)).toFixed(2)} m off the sand`); over++; }
+    }
+    assert.equal(moundTop(geo, t.xAt(side * 50, z), z + 200), -Infinity);
+  }
+  assert.ok(over > 1000, `only ${over} spots on dunes`);
 }
 console.log('all drape checks passed');

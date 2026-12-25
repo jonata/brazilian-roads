@@ -134,9 +134,9 @@ export class Race {
     this.resize();
     // compile shaders up-front to avoid hitches on the first frames
     this.rig.update(0.016, this.player);
-    scene.add(...extras);
+    for (const o of extras) scene.add(o); // none on a route without people
     this.app.renderer.compile(scene, this.camera);
-    scene.remove(...extras);
+    for (const o of extras) scene.remove(o);
     progress(1);
     this.state = 'countdown';
     this.countdown = 3.5;

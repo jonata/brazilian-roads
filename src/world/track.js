@@ -12,7 +12,7 @@ import { HOUSE_KITS, houseKit, sobrado } from './houses.js';
 import crowd1 from './img/crowd1.webp';
 import crowd2 from './img/crowd2.webp';
 import { ROAD_HALF, mulberry32 } from './terrain.js';
-import { mound, roadStrip } from './drape.js';
+import { mound, moundTop, roadStrip } from './drape.js';
 
 const BILLBOARDS = {
   pt: [
@@ -123,6 +123,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     carnival: [['palm', 0.6], ['pole', 0.4]], // the sobrado rows below are the town
     dunes: [['palm', 0.3], ['shrub', 0.35], ['fence', 0.2]], // the dunes below are the view
   }[theme.roadside] || [['mango', 1]];
+  const dunes = route.landmark === 'dunes' ? planDunes(terrain, rnd) : [];
   const buckets = {}, sideTotal = sideKinds.reduce((t, [, w]) => t + w, 0);
   const spacing = quality.sceneryDensity;
   for (let z = terrain.start; z < terrain.end; z += spacing) {
@@ -134,7 +135,8 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       const zz = z + rnd() * spacing;
       if (terrain.padAt(u, zz, 1.5)) continue;
       const x = terrain.xAt(u, zz);
-      (buckets[k] ||= []).push({ x, y: terrain.height(x, zz) - 0.05, z: zz, rot: k === 'fence' ? terrain.heading(zz) : rnd() * 6.28, scale: k === 'fence' || k === 'pole' ? 1 : 0.8 + rnd() * 0.6 });
+      const y = Math.max(terrain.height(x, zz) - 0.05, ...dunes.map(d => moundTop(d.geo, x, zz) - 0.1));
+      (buckets[k] ||= []).push({ x, y, z: zz, rot: k === 'fence' ? terrain.heading(zz) : rnd() * 6.28, scale: k === 'fence' || k === 'pole' ? 1 : 0.8 + rnd() * 0.6 });
     }
   }
   buckets.house = terrain.houses.map(h => ({ x: terrain.xAt(h.u, h.z), y: h.y - 0.02, z: h.z, rot: terrain.heading(h.z) + (h.side > 0 ? -Math.PI / 2 : Math.PI / 2), scale: 1 }));
@@ -258,7 +260,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     place(o, terrain, terrain.length * 0.3, -18);
     group.add(o);
   }
-  if (route.landmark) group.add(group.userData.landmark = landmark(route.landmark, terrain, rnd, route.theme.time === 'night'));
+  if (route.landmark) group.add(group.userData.landmark = landmark(route.landmark, terrain, rnd, route.theme.time === 'night', dunes));
   if (route.carnival) {
     // Salvador: unbroken rows of colourful sobrados along both sides, crowd barriers at the kerb
     const rows = {}, barriers = [];
@@ -373,7 +375,18 @@ function roadSurface(terrain, s, cols, route) {
 // Set pieces on the horizon, one per route that has a postcard: the Basílica de Aparecida's
 // dome and tower, the Cristo Redentor lit on its peak above a night-time Rio, or the white dunes
 // and blue lagoons of the Lençóis on both sides of the road.
-function landmark(kind, terrain, rnd, night) {
+// The dunes are laid out before the palms and shrubs, which stand on them.
+function planDunes(terrain, rnd) {
+  const list = [];
+  for (let z = terrain.start + 40; z < terrain.end; z += 45 + rnd() * 40) for (const side of [-1, 1]) {
+    if (rnd() < 0.2) continue;
+    const u = side * (38 + rnd() * 70);
+    list.push({ side, z, u, geo: mound(terrain, u, z, { yaw: rnd() * 3, rx: 45 + rnd() * 60, rz: 24 + rnd() * 30, h: 6 + rnd() * 9 }) });
+  }
+  return list;
+}
+
+function landmark(kind, terrain, rnd, night, plan) {
   const g = new THREE.Group();
   const L = terrain.length;
   const flat = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...opts });
@@ -419,13 +432,9 @@ function landmark(kind, terrain, rnd, night) {
     const sand = flat(0xf2ead6, { roughness: 1 });
     const water = new THREE.MeshStandardMaterial({ color: 0x2f8fb8, roughness: 0.08, metalness: 0.2 });
     const dunes = [], pools = [];
-    for (let z = terrain.start + 40; z < terrain.end; z += 45 + rnd() * 40) {
-      for (const side of [-1, 1]) {
-        if (rnd() < 0.2) continue;
-        const u = side * (38 + rnd() * 70);
-        dunes.push(mound(terrain, u, z, { yaw: rnd() * 3, rx: 45 + rnd() * 60, rz: 24 + rnd() * 30, h: 6 + rnd() * 9 }));
-        if (rnd() < 0.55) pools.push(mound(terrain, u + side * (22 + rnd() * 10), z + 25, { rx: 9 + rnd() * 12, rz: 6 + rnd() * 8, lift: 0.15 }));
-      }
+    for (const d of plan) {
+      dunes.push(d.geo);
+      if (rnd() < 0.55) pools.push(mound(terrain, d.u + d.side * (22 + rnd() * 10), d.z + 25, { rx: 9 + rnd() * 12, rz: 6 + rnd() * 8, lift: 0.15 }));
     }
     for (const [list, m] of [[dunes, sand], [pools, water]]) {
       if (!list.length) continue;

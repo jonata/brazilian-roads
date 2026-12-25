@@ -1,5 +1,6 @@
 // In-race HUD: damage + repair bill, timer, patience meter, speed, live ranking, floaters, touch controls.
 import * as THREE from 'three';
+import { placeFloater } from './floaters.js';
 import { STRINGS } from '../data/text.js';
 import { isMobile } from '../quality.js';
 import carClean from './img/car_clean.webp';
@@ -121,6 +122,7 @@ export class HUD {
     // floaters follow their world position, and stay clear of an event banner on screen
     const cam = race.camera;
     const bn = this.el('h-banner'), bannerBox = bn?.classList.contains('show') ? bn.getBoundingClientRect() : null;
+    const placed = bannerBox ? [{ x: bannerBox.x + bannerBox.width / 2, y: bannerBox.y + bannerBox.height / 2, w: bannerBox.width, h: bannerBox.height }] : [];
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
       f.t += dt;
@@ -129,13 +131,11 @@ export class HUD {
       this.tmp.copy(f.pos).y += k * 1.5;
       this.tmp.project(cam);
       if (this.tmp.z > 1) { f.el.style.opacity = 0; continue; }
-      // keep the text inside the screen, clear of the corners' panels
-      const w = window.innerWidth, h = window.innerHeight, mx = Math.min(140, w * 0.14);
-      const x = Math.min(w - mx, Math.max(mx, (this.tmp.x * 0.5 + 0.5) * w));
-      let y = Math.min(h * 0.8, Math.max(h * 0.2, (-this.tmp.y * 0.5 + 0.5) * h));
-      if (bannerBox && x - 140 < bannerBox.right && y > bannerBox.top - 40 && y < bannerBox.bottom + 40) y = bannerBox.bottom + 48;
+      // whole on screen, below the corner panels, clear of the banner and of each other
+      const w = window.innerWidth, h = window.innerHeight;
+      const { x, y, free } = placeFloater({ x: (this.tmp.x * 0.5 + 0.5) * w, y: (-this.tmp.y * 0.5 + 0.5) * h, w: f.w, h: f.h }, placed, { left: 8, right: w - 8, top: h * 0.2, bottom: h * 0.8 });
       f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${f.scale * (k < 0.1 ? 0.6 + k * 4 : 1)})`;
-      f.el.style.opacity = k > 0.75 ? (1 - k) * 4 : 1;
+      f.el.style.opacity = !free ? 0 : k > 0.75 ? (1 - k) * 4 : 1;
     }
   }
 
@@ -147,9 +147,8 @@ export class HUD {
     el.textContent = text;
     el.style.color = color;
     this.floatRoot.appendChild(el);
-    // stack messages that pop at the same time instead of drawing them on top of each other
-    const recent = this.floaters.filter(f => f.t < 0.8).length;
-    this.floaters.push({ el, pos: pos.clone().add(new THREE.Vector3(0, recent * 0.55, 0)), t: 0, life: 2.2, scale });
+    // measured once (a bubble's tail hangs below its box)
+    this.floaters.push({ el, pos: pos.clone(), t: 0, life: 2.2, scale, w: el.offsetWidth * scale, h: (el.offsetHeight + (bubble ? 14 : 0)) * scale });
   }
 
   banner(text, ms = 2600) {
