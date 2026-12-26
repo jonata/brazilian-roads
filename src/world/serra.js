@@ -45,8 +45,9 @@ function rockMaterial() {
 // next begins. Metres towards the road (+) or into the mountain (-).
 export function relief(s, y) {
   const ledge = y / 3.1 + vnoise(s * 0.05, 1.3) * 0.7, k = ledge - Math.floor(ledge);
+  // each flow stands a little proud towards its top, then steps back in a shelf: nothing overhangs
   return 0.9 * vnoise(s * 0.09, y * 0.07) + 0.75 * vnoise(s * 0.33 + 9, y * 0.12) + 0.5 * vnoise(s * 0.95, y * 0.45 + 4) + 0.3 * vnoise(s * 2.1 + 5, y * 1.3)
-    + 0.9 * (k < 0.82 ? 0.4 - k * 0.55 : -0.05 + (k - 0.82) * 2.5);
+    + 0.9 * (k < 0.7 ? 0.05 + k * 0.4 : 0.33 - (k - 0.7) * 0.93);
 }
 
 // Position (u, y above the road edge) of the face at height fraction v, for the wall's side.
@@ -69,12 +70,16 @@ export function rockWall(terrain, quality) {
         for (let r = 0; r <= ROWS + 1; r++) {
           const v = Math.min(1, r / ROWS), f = face(terrain, side, z, v);
           // buried foot, and a last row folded back into the slope behind the lip
-          const y = r === 0 ? -0.7 : r > ROWS ? f.y - 1.2 : f.y, u = r > ROWS ? f.u + side * 3 : f.u;
+          // (both follow the ground down where the spur outside a bend falls away)
+          const u = r > ROWS ? f.u + side * 3 : f.u;
+          const y = r === 0 || r > ROWS ? Math.min(r ? f.y - 1.2 : -0.7, terrain.heightLocal(u, z) - y0 - 0.7) : f.y;
           pos.push(terrain.xAt(u, z), y0 + y, z);
           uv.push(s / 3.4, y / 3.4);
           const streak = vnoise(s * 0.8, y * 0.06 + 3), patch = vnoise(s * 0.16, y * 0.35 + 11);
           c.copy(basalt).lerp(dark, Math.max(0, streak) * 0.75).lerp(rust, Math.max(0, patch - 0.25) * 0.8);
-          c.lerp(moss, Math.min(1, smooth(0.72, 1.05, v + patch * 0.25) + smooth(0.16, 0, v) * 0.45 + smooth(0.35, 0.7, -patch) * 0.6));
+          // moss in clumps: thick under the lip and at the foot, on the shelves in between
+          const clump = 0.5 + 0.5 * vnoise(s * 1.9 + 3, y * 2.3) + 0.35 * vnoise(s * 4.3, y * 4.7);
+          c.lerp(moss, Math.min(0.9, smooth(0.45, 0.8, clump * (smooth(0.6, 1, v + patch * 0.25) + smooth(0.2, 0, v) * 0.7 + smooth(0.2, 0.6, -patch) * 0.8))));
           c.multiplyScalar(0.62 + 0.38 * smooth(-0.9, 0.7, relief(s * side, f.y)) + 0.1 * v); // shade in the clefts
           col.push(c.r, c.g, c.b);
         }
@@ -184,6 +189,34 @@ export function chevrons(terrain) {
 }
 
 // ---- the view ----
+// The slopes sink into the valley mist before their mesh ends: 0 (clear) to 1 (gone) per vertex,
+// by depth below the road and by distance from it, in uneven banks.
+export function valleyMist(terrain, pos, cols) {
+  const out = new Float32Array(pos.length / 3);
+  for (let i = 0; i < out.length; i++) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], bank = 7 * vnoise(x * 0.035, z * 0.035);
+    out[i] = Math.max(smooth(10, 38, terrain.base(z) - y + bank), smooth(40, 64, Math.abs(cols[i % cols.length]) + bank));
+  }
+  return out;
+}
+
+export function sinkIntoMist(material) {
+  const patch = material.onBeforeCompile, key = material.customProgramCacheKey;
+  material.onBeforeCompile = (sh, r) => {
+    patch(sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float mist; varying float vMist;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMist = mist;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMist;')
+      // first into the mist's colour, then thinning out grain by grain, so the mesh has no outline
+      // against the ranges behind it
+      .replace('#include <fog_fragment>', `#include <fog_fragment>
+        #ifdef USE_FOG
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(0.0, 0.6, vMist));
+        #endif
+        if (vMist > 0.55 + 0.44 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;`);
+  };
+  material.customProgramCacheKey = () => key() + 'mist';
+}
+
 // Ranges behind ranges, each paler than the one in front, standing in a sea of mist far below the
 // road. They travel with the player like the sky does.
 export function mountainRanges(theme, far) {

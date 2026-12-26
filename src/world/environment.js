@@ -6,6 +6,13 @@ import { cityHorizon } from './avenue.js';
 import { surfaceUniforms } from '../gfx/surfaces.js';
 
 const BEAM_UP = 6;
+const STORM_LIGHT = new THREE.Color(0xb9c4cc);
+
+// The air under a rain cloud: the route's own fog colour, gone grey and darker.
+export function stormFog(fog) {
+  const l = fog.r * 0.2126 + fog.g * 0.7152 + fog.b * 0.0722;
+  return new THREE.Color(l * 0.6, l * 0.63, l * 0.67).lerp(fog.clone().multiplyScalar(0.65), 0.2);
+}
 
 export class Environment {
   constructor(scene, renderer, route, quality) {
@@ -15,6 +22,8 @@ export class Environment {
     const th = route.theme;
     this.night = th.time === 'night';
     this.fogColor = new THREE.Color(th.fog);
+    this.clearFog = this.fogColor.clone();
+    this.stormFog = this.night ? this.clearFog : stormFog(this.clearFog); // nights are dark enough as they are
     this.sky = createSky(th, this.fogColor);
     this.sky.scale.setScalar((quality.far + 80) * 1.0); // box corners stay inside the far plane
     scene.add(this.sky);
@@ -98,6 +107,8 @@ export class Environment {
     scene.add(this.rain);
     this.eventT = 20 + Math.random() * 25;
     this.flashT = 0;
+    this.sunBase = this.sun.intensity;
+    this.setStorm(this.rainAmount);
   }
 
   // From bumper height the beams would only graze the asphalt and light nothing, so they start
@@ -112,9 +123,28 @@ export class Environment {
     }
   }
 
+  // Rain clouds over the day: grey sky and haze, hardly any sun and soft shadows. By night the sky
+  // only loses its moon and stars.
+  setStorm(k) {
+    if (this.sky.material.uniforms?.cloud) this.sky.material.uniforms.cloud.value = k;
+    if (this.night || Math.abs(k - (this.stormK ?? -1)) < 0.002) return;
+    this.stormK = k;
+    this.fogColor.copy(this.clearFog).lerp(this.stormFog, k);
+    this.scene.fog.color.copy(this.fogColor);
+    this.sky.material.uniforms.uFog.value.copy(this.fogColor);
+    this.sun.intensity = this.sunBase * (1 - (this.route.theme.time === 'dusk' ? 0.95 : 0.8) * k); // a low sun would still glare off the wet road
+    this.hemi.color.copy(this.clearSky ||= this.hemi.color.clone()).lerp(STORM_LIGHT, k);
+    this.sun.shadow.intensity = 1 - 0.55 * k;
+    // the silhouettes on the horizon are painted in the clear day's haze: shift them with it
+    const c = this.clearFog, f = this.fogColor;
+    this.horizon.traverse(o => o.isMesh && o.material.color.copy(o.userData.clear ||= o.material.color.clone()).multiply(new THREE.Color(f.r / c.r, f.g / c.g, f.b / c.b)));
+  }
+
+  // Two layers: a few long streaks close to the camera, the rest short and further out.
   resetDrop(i, initial) {
-    const x = (Math.random() - 0.5) * 40, z = (Math.random() - 0.5) * 40, y = initial ? Math.random() * 25 : 25;
-    this.rainPos.set([x, y, z, x + 0.06, y - 1.1, z + 0.2], i * 6);
+    const near = i % 5 === 0, a = Math.random() * Math.PI * 2, r = near ? 2 + Math.random() * 6 : 7 + Math.random() * 17;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r, y = initial ? Math.random() * 25 : 22 + Math.random() * 4, len = (near ? 0.55 : 0.35) + Math.random() * 0.35;
+    this.rainPos.set([x, y, z, x + len * 0.06, y - len, z + len * 0.18], i * 6);
   }
 
   // Random weather: sudden tropical rain, fog banks. Returns an announcement or null.
@@ -140,7 +170,7 @@ export class Environment {
     const wetGoal = Math.max(this.dryWet, this.rainTarget);
     this.wetness += (wetGoal - this.wetness) * Math.min(1, dt * (wetGoal > this.wetness ? 0.25 : 0.02));
     surfaceUniforms.uWet.value = this.wetness;
-    this.rain.material.opacity = 0.45 * this.rainAmount;
+    this.rain.material.opacity = 0.32 * this.rainAmount;
     if (this.fogBank > 0) this.fogBank -= dt;
     let fog = this.baseFog * (1 + this.rainAmount * 0.8) * (this.fogBank > 0 ? 2.8 : 1);
     if (this.route.fogRoute) fog *= 1 + Math.max(0, progress - 0.6) * 5; // the road to Acre dissolves
@@ -157,14 +187,14 @@ export class Environment {
       this.rain.position.set(center.x, center.y - 3, center.z);
       if (this.night && Math.random() < dt * 0.05) this.flashT = 0.25; // lightning
     }
-    if (this.flashT > 0) { this.flashT -= dt; this.hemi.intensity = 2.5; } else this.hemi.intensity = this.hemiBase * (1 - this.rainAmount * (this.night ? 0.15 : 0.35));
+    if (this.flashT > 0) { this.flashT -= dt; this.hemi.intensity = 2.5; } else this.hemi.intensity = this.hemiBase + this.rainAmount * (this.night ? -0.15 * this.hemiBase : 1.5); // by day the whole cloud shines, softly
     // keep sun shadows around the player
     this.sun.position.copy(center).addScaledVector(this.sunDir, 80);
     this.sun.target.position.copy(center);
     this.sky.position.copy(center);
     this.horizon.position.set(center.x, center.y - 4, center.z);
     if (this.stars) { this.stars.position.copy(center); this.stars.material.opacity = 1 - this.rainAmount * 0.95; } // storm clouds hide them
-    if (this.sky.material.uniforms?.cloud) this.sky.material.uniforms.cloud.value = this.rainAmount;
+    this.setStorm(this.rainAmount);
     return msg;
   }
 

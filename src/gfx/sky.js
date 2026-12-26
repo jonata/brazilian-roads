@@ -40,6 +40,7 @@ export function createSky(theme, fog) {
   u.sunPosition.value.copy(sunDirection(theme)).multiplyScalar(450000);
   u.uGain = { value: s.gain };
   u.uFog = { value: fog.clone() };
+  u.cloud = { value: 0 }; // storm cover, 0..1
   // nudge toward the route's art-directed sky colour (luminance-normalised)
   const tint = new THREE.Color(theme.sky);
   const lum = tint.r * 0.2126 + tint.g * 0.7152 + tint.b * 0.0722;
@@ -52,10 +53,16 @@ export function createSky(theme, fog) {
     sh.uniforms.uFog = u.uFog;
     sh.uniforms.uTint = u.uTint;
     sh.uniforms.uHz = u.uHz;
+    sh.uniforms.cloud = u.cloud;
     sh.fragmentShader = sh.fragmentShader
-      .replace('uniform vec3 up;', 'uniform vec3 up;\nuniform float uGain, uHz;\nuniform vec3 uFog, uTint;')
+      .replace('uniform vec3 up;', 'uniform vec3 up;\nuniform float uGain, uHz, cloud;\nuniform vec3 uFog, uTint;')
       .replace('#include <tonemapping_fragment>', `
         gl_FragColor.rgb *= uGain * mix(vec3(1.0), uTint, smoothstep(0.0, 0.25, direction.y));
+        // a lid of rain cloud: brighter low down, dark and lumpy overhead, no sun through it
+        vec2 cp = direction.xz / (0.25 + max(direction.y, 0.0));
+        float lump = 0.5 + 0.25 * sin(cp.x * 2.1 + sin(cp.y * 1.7) * 1.3) + 0.25 * sin(cp.y * 2.9 + sin(cp.x * 1.3 + 2.0) * 1.6);
+        vec3 lid = uFog * mix(0.95, 0.4 + 0.22 * lump, smoothstep(0.0, 0.4, direction.y));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, lid, cloud);
         float hz = 1.0 - smoothstep(-0.02, uHz, direction.y);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uFog, hz * 0.9);
         #include <tonemapping_fragment>`);
@@ -100,13 +107,15 @@ function nightSky(theme, fog) {
 }
 
 // Prefiltered environment from the sky over a ground plane tinted like the route's terrain.
-export function skyEnvironment(renderer, theme, fog) {
+// `cloud`: the same under rain clouds (pass the storm's fog colour).
+export function skyEnvironment(renderer, theme, fog, cloud = 0) {
   const scene = new THREE.Scene();
   const sky = createSky(theme, fog);
+  sky.material.uniforms.cloud.value = cloud;
   scene.add(sky);
   const night = theme.time === 'night';
   if (night) sky.material.uniforms.top.value.multiplyScalar(3), sky.material.uniforms.horizon.value.multiplyScalar(3);
-  const groundCol = new THREE.Color(theme.ground).multiplyScalar(night ? 0.02 : theme.time === 'dusk' ? 0.12 : 0.22);
+  const groundCol = new THREE.Color(theme.ground).multiplyScalar((night ? 0.02 : theme.time === 'dusk' ? 0.12 : 0.22) * (1 - 0.6 * cloud));
   const ground = new THREE.Mesh(new THREE.CircleGeometry(500, 32), new THREE.MeshBasicMaterial({ color: groundCol }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -2;

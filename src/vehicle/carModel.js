@@ -422,7 +422,8 @@ export class CarModel {
     const { tint, paint } = scene.userData;
     if (tint && paint) {
       // every panel in that colour: doors and hatches often carry their own copy of the paint
-      const dist = mat => { const c = mat.color; return c ? (c.r - paint[0]) ** 2 + (c.g - paint[1]) ** 2 + (c.b - paint[2]) ** 2 : Infinity; };
+      // (the pipeline's `palette` materials hold everything that is not paint: tyres, trim, lamps)
+      const dist = mat => { const c = mat.name === 'palette' ? null : mat.color; return c ? (c.r - paint[0]) ** 2 + (c.g - paint[1]) ** 2 + (c.b - paint[2]) ** 2 : Infinity; };
       let bestD = Infinity;
       scene.traverse(o => { if (o.isMesh) bestD = Math.min(bestD, dist(o.material)); });
       const painted = new Map();
@@ -729,31 +730,29 @@ export class CarModel {
             float dNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
               return mix(mix(mix(dHash(i), dHash(i + vec3(1,0,0)), f.x), mix(dHash(i + vec3(0,1,0)), dHash(i + vec3(1,1,0)), f.x), f.y),
                          mix(mix(dHash(i + vec3(0,0,1)), dHash(i + vec3(1,0,1)), f.x), mix(dHash(i + vec3(0,1,1)), dHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
-            float gDent; vec3 gCrumple;`)
+            float gDent; vec3 gPush;`)
           .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
             {
+              // Everything here depends on the position alone, never on the normal: panels split
+              // their vertices at every crease, and copies pushed different ways tear holes.
               vec3 bp = (uObjToBody * vec4(position, 1.0)).xyz;
-              vBp = bp; gDent = 0.0;
+              vBp = bp; gDent = 0.0; gPush = vec3(0.0);
+              float fold = 0.55 + 0.9 * dNoise(bp * 2.6);
               for (int i = 0; i < 8; i++) {
                 vec4 d = uDents[i];
                 if (d.w <= 0.0) continue;
-                float r = 0.45 + d.w * 0.35;
-                float f = 1.0 - smoothstep(0.0, r, distance(bp, d.xyz));
-                gDent += f * f * d.w;
+                float f = 1.0 - smoothstep(0.0, 0.5 + d.w * 0.35, distance(bp, d.xyz));
+                gDent += f * d.w;
+                gPush += normalize(vec3(-d.x, -0.15, -d.z * 0.5)) * f * d.w;
               }
               gDent = min(gDent, 1.2);
-              float n = dNoise(bp * 7.0), n2 = dNoise(bp * 17.0 + 3.1);
-              gCrumple = vec3(n - 0.5, n2 - 0.5, dNoise(bp * 11.0 + 7.7) - 0.5);
-              objectNormal = normalize(objectNormal + gCrumple * gDent * 1.6);
+              gPush *= 0.17 * fold * smoothstep(-0.45, -0.1, bp.y) / max(1.0, length(gPush)); // wheels keep their place
+              vec3 crumple = vec3(dNoise(bp * 5.0), dNoise(bp * 6.3 + 3.1), dNoise(bp * 5.7 + 7.7)) - 0.5;
+              objectNormal = normalize(objectNormal + normalize(mat3(uBodyToObj) * (crumple + 1e-4)) * length(crumple) * gDent * 1.5);
               vDent = gDent;
             }`)
           .replace('#include <begin_vertex>', `#include <begin_vertex>
-            {
-              // pushed in along the panel's normal, in metres of the car body
-              vec3 bn = normalize(mat3(uObjToBody) * normalize(objectNormal - gCrumple * gDent * 1.6));
-              vec3 push = -bn * gDent * (0.08 + 0.1 * dNoise(vBp * 5.0));
-              transformed += mat3(uBodyToObj) * push;
-            }`);
+            transformed += mat3(uBodyToObj) * gPush;`);
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>
             uniform float uWear; varying vec3 vBp; varying float vDent;
@@ -765,19 +764,24 @@ export class CarModel {
             {
               vec2 q = vBp.xz * 6.0 + vBp.y * 3.0;
               float patchN = fNoise(q * 0.7) * 0.6 + fNoise(q * 2.3) * 0.4;
-              // bare primer and rust where the panel took the blow, ragged at the edge
-              float strip = smoothstep(0.3, 0.65, vDent * (0.6 + patchN * 0.9));
-              vec3 primer = mix(vec3(0.42, 0.42, 0.4), vec3(0.32, 0.17, 0.08), smoothstep(0.55, 0.8, patchN));
-              diffuseColor.rgb *= 1.0 - 0.3 * smoothstep(0.1, 0.9, vDent); // grime settles in the creases
-              diffuseColor.rgb = mix(diffuseColor.rgb, primer, strip * 0.9);
-              // long scratches across the dented area
-              float lines = abs(fract(dot(vBp, vec3(9.0, 23.0, 31.0)) + fNoise(q * 3.0) * 0.7) - 0.5);
-              float scratch = (1.0 - smoothstep(0.0, 0.035, lines)) * smoothstep(0.1, 0.4, vDent);
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.74, 0.7), scratch * 0.7);
-              // road grime up the sills with the wear
-              float low = 1.0 - smoothstep(-0.35, 0.05, vBp.y);
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.24, 0.17), low * uWear * (0.5 + patchN * 0.5));
-              gScuff = max(strip, low * uWear);
+              // paint gone along the folds of the blow, down to primer and then rust: broken
+              // streaks that follow the noise's ridges, not a disc around the impact
+              float ridge = 1.0 - abs(fNoise(vBp.zy * vec2(3.0, 7.0) + vBp.x * 4.0) * 2.0 - 1.0);
+              float strip = smoothstep(0.62, 0.8, ridge * (0.55 + patchN * 0.5) * smoothstep(0.2, 0.75, vDent) * 1.35);
+              vec3 primer = mix(vec3(0.3, 0.3, 0.29), vec3(0.24, 0.11, 0.05), smoothstep(0.4, 0.65, patchN));
+              float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+              float painted = smoothstep(0.004, 0.02, lum); // rubber and black trim have no paint to lose
+              diffuseColor.rgb *= 1.0 - 0.35 * smoothstep(0.1, 0.9, vDent); // grime settles in the creases
+              diffuseColor.rgb = mix(diffuseColor.rgb, primer, strip * 0.85 * painted);
+              // a few long scratches running back along the flanks, as wide as a pixel allows
+              float across = vBp.y * 11.0 + fNoise(vec2(vBp.z * 1.3, vBp.y * 2.0)) * 1.6;
+              float line = abs(fract(across) - 0.5), w = max(0.03, fwidth(across));
+              float scratch = (1.0 - smoothstep(0.0, w, line)) * (0.03 / w) * smoothstep(0.5, 0.7, fNoise(vec2(vBp.z * 1.7 + 4.0, floor(across) * 3.7))) * smoothstep(0.08, 0.3, vDent);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.59, 0.56), scratch * 0.6 * painted);
+              // road grime up the sills with the wear, thinner on dark rubber
+              float low = (1.0 - smoothstep(-0.35, 0.05, vBp.y)) * mix(0.3, 1.0, smoothstep(0.0, 0.15, lum));
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.15, 0.1), low * uWear * (0.4 + patchN * 0.4));
+              gScuff = max(strip * painted, low * uWear);
             }`)
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, gScuff);');
       };

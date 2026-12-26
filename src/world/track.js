@@ -12,9 +12,10 @@ import { HOUSE_KITS, houseKit, sobrado } from './houses.js';
 import crowd1 from './img/crowd1.webp';
 import crowd2 from './img/crowd2.webp';
 import { ROAD_HALF, ROCK, mulberry32 } from './terrain.js';
-import { rockWall, guardRail, chevrons } from './serra.js';
+import { rockWall, guardRail, chevrons, sinkIntoMist, valleyMist } from './serra.js';
 import { forestWall, forestRoof, forestEdgePlants, clearedLand } from './amazon.js';
 import { buildAvenue } from './avenue.js';
+import { basilica } from './basilica.js';
 import { WALK, FACADE } from './avenuePlan.js';
 import { mound, moundTop, roadStrip } from './drape.js';
 
@@ -83,6 +84,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   const maps = quality.surfaceMaps ? { normalMap: ground.normal, roughnessMap: ground.rough } : {};
   // the shoulders erode to bare earth (red laterite) for a few metres, ragged, then grass takes over
   const terMat = wettable(new THREE.MeshStandardMaterial({ map: ground.map, ...maps, color: tint, roughness: 1 }), { puddles: false, macro: 0.55, gloss: 0.45, surf: photoSet('laterite').map, grey: sand });
+  if (route.mountain) sinkIntoMist(terMat);
   const tcols = terrainColumns();
   for (let z = terrain.start - 100; z < terrain.end + 100; z += 200) {
     const s = sampleGrid(terrain, z, z + 200, 2.5, tcols, { skipInner: true, sink: 0.02 });
@@ -101,6 +103,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       if (terrain.padAt(uu, zz, 0.1)) shoulder[i * 3] = Math.max(shoulder[i * 3], sand ? 0.3 : 0.72); // beaten-earth yard
     }
     g.setAttribute('surf', new THREE.BufferAttribute(shoulder, 3));
+    if (route.mountain) g.setAttribute('mist', new THREE.BufferAttribute(valleyMist(terrain, s.pos, tcols), 1));
     g.setIndex(new THREE.BufferAttribute(s.idx, 1));
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, terMat);
@@ -349,7 +352,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     place(o, terrain, terrain.length * 0.3, -18);
     group.add(o);
   }
-  if (route.landmark) group.add(group.userData.landmark = landmark(route.landmark, terrain, rnd, route.theme.time === 'night', dunes));
+  if (route.landmark) group.add(group.userData.landmark = landmark(route.landmark, terrain, rnd, route.theme.time === 'night', dunes, terMat));
   if (route.carnival) {
     // Salvador: unbroken rows of colourful sobrados along both sides, crowd barriers at the kerb
     const rows = {}, barriers = [];
@@ -475,24 +478,12 @@ function planDunes(terrain, rnd) {
   return list;
 }
 
-function landmark(kind, terrain, rnd, night, plan) {
+function landmark(kind, terrain, rnd, night, plan, ground) {
   const g = new THREE.Group();
   const L = terrain.length;
   const flat = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...opts });
   if (kind === 'basilica') {
-    const z = L * 0.78, u = 150;
-    const x = terrain.xAt(u, z), y = terrain.height(x, z) - 1;
-    const brick = flat(0xa9634a), stone = flat(0xd8cdb8), roof = flat(0x5d8f9c, { roughness: 0.5, metalness: 0.3 });
-    const add = (geo, m, px, py, pz) => { const o = new THREE.Mesh(geo, m); o.position.set(px, py, pz); g.add(o); return o; };
-    add(new THREE.BoxGeometry(70, 26, 70), brick, 0, 13, 0);                     // the cross-shaped nave
-    add(new THREE.BoxGeometry(110, 20, 34), brick, 0, 10, 0);
-    add(new THREE.CylinderGeometry(22, 24, 14, 24), stone, 0, 33, 0);            // drum
-    add(new THREE.SphereGeometry(22, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), roof, 0, 40, 0); // dome
-    add(new THREE.CylinderGeometry(2, 3, 10, 8), stone, 0, 66, 0);
-    add(new THREE.BoxGeometry(14, 92, 14), brick, -48, 46, -26);                 // the tower
-    add(new THREE.ConeGeometry(10, 22, 4), roof, -48, 103, -26).rotation.y = Math.PI / 4;
-    g.position.set(x, y, z);
-    g.rotation.y = terrain.heading(z) + 0.4;
+    g.add(basilica(terrain, rnd, ground));
   } else if (kind === 'cristo') {
     // far off, above the fog: the peak is fogged, the floodlit statue is not
     const z = L * 0.65, x = terrain.cx(z) - 420;

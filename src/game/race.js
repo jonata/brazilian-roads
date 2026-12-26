@@ -76,9 +76,11 @@ export class Race {
     progress(0.6);
     await frame();
     this.env = new Environment(scene, this.app.renderer, this.route, this.quality);
-    this.envMap = skyEnvironment(this.app.renderer, this.route.theme, this.env.fogColor);
-    scene.environment = this.envMap;
-    scene.environmentIntensity = this.env.night ? 1.6 : this.route.theme.time === 'dusk' ? 0.8 : 0.65;
+    this.envMap = skyEnvironment(this.app.renderer, this.route.theme, this.env.clearFog);
+    // what wet asphalt and paint mirror while it rains by day
+    this.stormMap = this.env.night ? null : skyEnvironment(this.app.renderer, this.route.theme, this.env.stormFog, 1);
+    scene.environment = this.stormMap && this.env.rainAmount > 0.5 ? this.stormMap : this.envMap;
+    scene.environmentIntensity = this.skyLight = this.env.night ? 1.6 : this.route.theme.time === 'dusk' ? 0.8 : 0.65;
     this.particles = new Particles(scene, this.quality.particles);
     setCharacterNight(this.env.night);
     this.obstacles = new Obstacles({ scene, world, R, terrain, route: this.route, particles: this.particles, audio: this.audio, lang: this.lang, race: this });
@@ -215,6 +217,11 @@ export class Race {
     const pp = p.model.root.position;
     const progress = Math.min(1, Math.max(0, p.z / this.terrain.length));
     const msg = this.env.tick(dt, pp, progress, this.lang);
+    if (this.stormMap) {
+      const storm = this.env.rainAmount > 0.5;
+      this.scene.environment = storm ? this.stormMap : this.envMap;
+      this.scene.environmentIntensity = storm ? (this.route.theme.time === 'dusk' ? 1.8 : 1.3) : this.skyLight;
+    }
     if (msg) this.app.hud.banner(msg);
     // headlights follow the player
     this.env.aimHeadlights(p.model.root, p.model.d.len);
@@ -437,6 +444,7 @@ export class Race {
       if (o.geometry) o.geometry.dispose();
     });
     this.envMap?.dispose();
+    this.stormMap?.dispose();
     this.post?.composer?.dispose();
     this.world.free();
     this.eventQueue.free();

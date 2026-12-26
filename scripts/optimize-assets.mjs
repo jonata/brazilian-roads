@@ -18,7 +18,12 @@
 //                        the model ships open), "wheels": false (the model has none: the game keeps
 //                        its own), "rotate" ([x, y, z] degrees for a model exported lying down) and
 //                        "dropBelow" (cut the triangles in this bottom fraction of the height: a
-//                        display plinth shipped under an animal)
+//                        display plinth shipped under an animal), "dropBox" (same shape as keepBox:
+//                        cut the triangles centred in it) and "recolor" ([{ from, to }], linear RGB:
+//                        change the base colour of a material)
+//
+// `npm run assets -- zebu gol` rebuilds only the models whose file name contains one of the words
+// and leaves the manifest as it is.
 //
 // FBX needs the FBX2glTF binary: `npm i -D fbx2gltf` (or put FBX2glTF on PATH).
 // KTX2 textures need `toktx` (KTX-Software) on PATH; otherwise textures become resized WebP.
@@ -174,6 +179,32 @@ const dropBelow = frac => doc => {
   }
 };
 
+// Drop triangles whose centre lies inside the box (world, model units).
+const dropInside = box => doc => {
+  for (const n of doc.getRoot().listNodes()) {
+    if (!n.getMesh()) continue;
+    const W = n.getWorldMatrix(), v = [0, 0, 0];
+    for (const prim of n.getMesh().listPrimitives()) {
+      const idx = prim.getIndices(), pos = prim.getAttribute('POSITION');
+      if (!idx) continue;
+      const a = idx.getArray(), keep = [];
+      for (let i = 0; i < a.length; i += 3) {
+        const c = [0, 0, 0];
+        for (let k = 0; k < 3; k++) { pos.getElement(a[i + k], v); for (let j = 0; j < 3; j++) c[j] += (W[j] * v[0] + W[4 + j] * v[1] + W[8 + j] * v[2] + W[12 + j]) / 3; }
+        if (c.some((x, j) => x < box[j] || x > box[j + 3])) keep.push(a[i], a[i + 1], a[i + 2]);
+      }
+      idx.setArray(new a.constructor(keep));
+    }
+  }
+};
+
+const recolour = list => doc => {
+  for (const m of doc.getRoot().listMaterials()) {
+    const c = m.getBaseColorFactor();
+    for (const { from, to } of list) if (from.every((v, i) => Math.abs(v - c[i]) < 0.02)) m.setBaseColorFactor([...to, c[3]]).setMetallicFactor(0);
+  }
+};
+
 // Distance copies of cars: every untextured, opaque material except the body paint (which the
 // game repaints) becomes one vertex-coloured material, so a car is a few draw calls instead of
 // 10-20. `paint` is the sidecar's linear body colour.
@@ -230,7 +261,7 @@ const sloppy = (maxTris, error) => async doc => {
   console.log(`  sloppy ${n | 0} -> ${triangles(doc) | 0}`);
 };
 
-async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshes = true, clips = null, merge = false, maxTris = Infinity, keepBox = null, fold = null, rotate = null, below = 0, paint = undefined, simplifyError = 0.008 } = {}) {
+async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshes = true, clips = null, merge = false, maxTris = Infinity, keepBox = null, fold = null, rotate = null, below = 0, dropBox = null, recolor = null, paint = undefined, simplifyError = 0.008 } = {}) {
   let src = inFile;
   if (/\.fbx$/i.test(inFile)) src = fbx2glb(inFile);
   const doc = await io.read(src);
@@ -246,6 +277,8 @@ async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshe
     ...(keepBox ? [keepInside(keepBox)] : []),
     ...(fold ? [foldPart(fold)] : []),
     ...(below ? [dropBelow(below)] : []),
+    ...(dropBox ? [dropInside(dropBox)] : []),
+    ...(recolor ? [recolour(recolor)] : []),
     ...(merge ? mergeParts() : []),
     dedup(), prune(), weld(), resample(),
     ...(maxTris < Infinity ? [budget(maxTris, simplifyError)] : []),
@@ -272,22 +305,24 @@ async function main() {
   await MeshoptDecoder.ready;
   for (const d of ['vehicles', 'props', 'characters', 'animations', 'animals']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
   const manifest = { vehicles: {}, props: {}, characters: [], animations: [], animals: {}, credits: [] };
-  const missing = [];
+  const missing = [], only = process.argv.slice(2);
   const kb = n => (n / 1024).toFixed(0) + ' KB';
 
   for (const f of list(path.join(SRC, 'models'), ['.glb', '.gltf', '.fbx'])) {
     const name = path.basename(f).toLowerCase();
+    if (only.length && !only.some(k => name.includes(k))) continue;
     const vid = Object.entries(VEHICLE_KEYS).find(([, keys]) => keys.some(k => name.includes(k)))?.[0];
     const rel = `assets/${vid ? 'vehicles' : 'props'}/${vid || name.replace(/\.[^.]+$/, '')}.glb`;
     try {
       const c = credits(f);
-      const size = await optimize(f, path.join(ROOT, 'public', rel), { lod: true, maxTex: 1024, merge: true, maxTris: c?.maxTris || (vid ? 35000 : 5000), keepBox: c?.keepBox || null, fold: c?.fold || null, rotate: c?.rotate || null, below: c?.dropBelow || 0, paint: vid ? (c?.paint || null) : undefined, simplifyError: c?.simplifyError || (vid ? 0.008 : 0.04) });
+      const size = await optimize(f, path.join(ROOT, 'public', rel), { lod: true, maxTex: 1024, merge: true, maxTris: c?.maxTris || (vid ? 35000 : 5000), keepBox: c?.keepBox || null, fold: c?.fold || null, rotate: c?.rotate || null, below: c?.dropBelow || 0, dropBox: c?.dropBox || null, recolor: c?.recolor || null, paint: vid ? (c?.paint || null) : undefined, simplifyError: c?.simplifyError || (vid ? 0.008 : 0.04) });
       // sidecar extras: "yaw" turns a model that faces backwards (degrees), "tint" repaints the body
       if (vid) manifest.vehicles[vid] = { file: rel, ...(c?.yaw ? { yaw: c.yaw } : {}), ...(c?.tint ? { tint: c.tint, paint: c.paint } : {}), ...(c?.wheels === false ? { wheels: false } : {}) }; else manifest.props[path.basename(rel, '.glb')] = { file: rel };
       console.log(`✓ ${path.basename(f)} → ${rel} (${kb(size)})`);
       manifest.credits.push({ asset: c?.title ? `${c.title} (${vid || 'prop'})` : path.basename(f), author: c?.author || '?', url: c?.url || '', license: c?.license || '?' });
     } catch (e) { console.warn(`✗ ${path.basename(f)}: ${e.message}`); }
   }
+  if (only.length) return;
   for (const f of list(path.join(SRC, 'characters'), ['.fbx', '.glb'])) {
     const rel = `assets/characters/${path.basename(f).replace(/\.[^.]+$/, '').toLowerCase()}.glb`;
     try {

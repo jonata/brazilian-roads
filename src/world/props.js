@@ -73,6 +73,9 @@ function signBack(g, w, h, y, color = 0x8d9399) {
   for (const dy of [-h * 0.25, h * 0.25]) at(box(w * 0.96, 0.08, 0.04, 0x6b7076, { metalness: 0.5, roughness: 0.5 }), 0, y + dy, 0.04, g);
 }
 
+// The panels face -z: a pole of radius r must stay behind them, never through the lettering.
+const behind = r => r + 0.035;
+
 export function signPost(text, { bg, fg, w = 3, h = 1.5, poleH = 2.2, icon } = {}) {
   const g = new THREE.Group();
   const t = signTexture(text, { bg, fg, icon });
@@ -82,7 +85,7 @@ export function signPost(text, { bg, fg, w = 3, h = 1.5, poleH = 2.2, icon } = {
   panel.castShadow = true;
   g.add(panel);
   signBack(g, w, h, panel.position.y);
-  for (const x of [-w * 0.35, w * 0.35]) at(cyl(0.05, 0.05, poleH + h * 0.5, 0x8a8a8a, 6), x, (poleH + h * 0.5) / 2, 0.03, g);
+  for (const x of [-w * 0.35, w * 0.35]) at(cyl(0.05, 0.05, poleH + h * 0.5, 0x8a8a8a, 6), x, (poleH + h * 0.5) / 2, behind(0.05), g);
   return mergePlain(g);
 }
 
@@ -92,7 +95,7 @@ export function warningSign(icon, caption) {
   panel.position.y = 2.1;
   panel.rotation.y = Math.PI;
   g.add(panel);
-  at(cyl(0.04, 0.04, 2.2, 0x8a8a8a, 6), 0, 1.1, 0.02, g);
+  at(cyl(0.04, 0.04, 2.2, 0x8a8a8a, 6), 0, 1.1, behind(0.04), g);
   return mergePlain(g);
 }
 
