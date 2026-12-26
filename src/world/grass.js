@@ -41,6 +41,7 @@ function clumpGeometry() {
 }
 
 const STYLE = {
+  city: { base: 0x30501d, tip: 0x9aa853, height: 0.2, density: 0 },
   serra: { base: 0x234a18, tip: 0x7ea045, height: 0.42, density: 1.1 },
   farm: { base: 0x2c4a1a, tip: 0xa6ad58, height: 0.36, density: 1.2 },
   town: { base: 0x30501d, tip: 0x9aa853, height: 0.26, density: 0.85 },

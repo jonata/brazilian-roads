@@ -14,6 +14,8 @@ import crowd2 from './img/crowd2.webp';
 import { ROAD_HALF, ROCK, mulberry32 } from './terrain.js';
 import { rockWall, guardRail, chevrons } from './serra.js';
 import { forestWall, forestRoof, forestEdgePlants, clearedLand } from './amazon.js';
+import { buildAvenue } from './avenue.js';
+import { WALK, FACADE } from './avenuePlan.js';
 import { mound, moundTop, roadStrip } from './drape.js';
 
 const BILLBOARDS = {
@@ -94,6 +96,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       const reach = 3 + 2.5 * (0.5 + 0.5 * Math.sin(zz * 0.09 + Math.sin(zz * 0.023) * 3));
       shoulder[i * 3] = Math.max(0, Math.min(1, (reach - t) / 2.5)) * 0.95;
       const uu = tcols[i % tcols.length];
+      if (route.avenue) shoulder[i * 3] = 0;
       if (terrain.clearings && Math.abs(uu) > 11 && terrain.forestEdge(Math.sign(uu), zz) > 20) shoulder[i * 3] = 0.8; // cleared and burnt
       if (terrain.padAt(uu, zz, 0.1)) shoulder[i * 3] = Math.max(shoulder[i * 3], sand ? 0.3 : 0.72); // beaten-earth yard
     }
@@ -126,6 +129,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     jungle: [['jungle', 0.12], ['palm', 0.1], ['', 0.78]], // the few modelled trees; the forest itself is amazon.js
     carnival: [['palm', 0.6], ['pole', 0.4]], // the sobrado rows below are the town
     dunes: [['palm', 0.3], ['shrub', 0.35], ['fence', 0.2]], // the dunes below are the view
+    city: [['palm', 0.35], ['mango', 0.2], ['pole', 0.45]], // street trees and the tangle of wires
     serra: [['araucaria', 0.24], ['mango', 0.14], ['bamboo', 0.1], ['shrub', 0.4], ['cerrado', 0.08], ['ipe', 0.04]],
   }[theme.roadside] || [['mango', 1]];
   const dunes = route.landmark === 'dunes' ? planDunes(terrain, rnd) : [];
@@ -138,6 +142,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       for (const [name, w] of sideKinds) { if ((r -= w) <= 0) { k = name; break; } }
       let u = side * (k === 'fence' ? 9.5 : k === 'pole' ? 8 : k === 'shrub' || k === 'xiquexique' ? ROAD_HALF + 2.5 + rnd() * 8 : k === 'amazon' || k === 'euca' ? 14 + rnd() * 30 : 10 + rnd() * 30);
       const zz = z + rnd() * spacing;
+      if (route.avenue) u = side * (WALK + (k === 'pole' ? 0.6 : 1.1));
       if (route.forest) {
         if (!k) continue;
         u = side * (terrain.forestEdge(side, zz) + 0.5 + rnd() * 2);
@@ -277,6 +282,29 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       woods[kind].push({ x, y: terrain.height(x, z) - 0.25, z, rot: rnd() * 6.28, scale: kind === 'shrub' ? 1.2 + rnd() * 1.3 : 0.5 + rnd() * 0.4 });
     }
     for (const [k, list] of Object.entries(woods)) scatterGLB(group, floraCard(k), list, { height: FLORA[k].height, shadows: false, chunk: 300 });
+  } else if (route.avenue) {
+    const city = buildAvenue(terrain, quality, theme.time === 'night');
+    group.add(...city.meshes);
+    // advertising on the low roofs, and the road signs over the lanes
+    const ads = BILLBOARDS[lang] || BILLBOARDS.pt;
+    city.roofs.filter((_, i) => i % 5 === 2).slice(0, 7).forEach((r, i) => {
+      const b = P.billboard(ads[i % ads.length], i % 2 ? { bg: '#ffd23f', fg: '#1d3557' } : undefined);
+      place(b, terrain, r.z, r.side * (FACADE + 4.5), r.side * -0.25);
+      b.position.y = r.y - 0.4;
+      group.add(b);
+    });
+    const text = lang === 'en' ? ['↑ TRAFFIC JAM    ↗ REGRET', '↑ DOWNTOWN (TOMORROW)    ↖ POTHOLE'] : ['↑ ENGARRAFAMENTO    ↗ ARREPENDIMENTO', '↑ CENTRO (AMANHÃ)    ↖ BURACO'];
+    city.plan.gantries.forEach((z, i) => {
+      const g = new THREE.Group();
+      for (const s of [-1, 1]) { const p = P.box(0.28, 7.6, 0.28, 0x8b9092); p.position.set(s * 7.9, 3.8, 0); g.add(p); }
+      for (const y of [6.1, 7.4]) { const b = P.box(15.8, 0.16, 0.16, 0x8b9092); b.position.set(0, y, 0.12); g.add(b); }
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 1.7), new THREE.MeshStandardMaterial({ map: signTexture(text[i], { bg: '#0f5a34', w: 1024, h: 184 }), color: 0x6a6a6a, roughness: 0.8, emissive: 0xffffff, emissiveIntensity: 0.25 }));
+      board.material.emissiveMap = board.material.map;
+      board.position.set(0, 6.75, -0.02); board.rotation.y = Math.PI; g.add(board);
+      const back = P.box(9.5, 1.7, 0.05, 0x6d7275); back.position.set(0, 6.75, 0.02); g.add(back);
+      place(mergePlain(g), terrain, z, 0);
+      group.add(g);
+    });
   } else setPieces(group, terrain, rnd, props, theme, shadowsSmall);
 
   // ---- route signs & billboards ----
@@ -289,7 +317,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     signs.push({ obj: sign, text: s });
   });
   const ads = BILLBOARDS[lang] || BILLBOARDS.pt;
-  for (let i = 0; i < (route.mountain ? 0 : 4); i++) {
+  for (let i = 0; i < (route.mountain || route.avenue ? 0 : 4); i++) {
     const z = 90 + ((terrain.length - 120) * i) / 4 + rnd() * 40;
     const b = P.billboard(ads[(Math.floor(rnd() * ads.length) + i) % ads.length], i % 2 ? { bg: '#ffd23f', fg: '#1d3557' } : undefined);
     place(b, terrain, z, ROAD_HALF + 5);
@@ -487,7 +515,7 @@ function landmark(kind, terrain, rnd, night, plan) {
     g.position.set(x, terrain.base(z) - 40, z);
     // modelled for ~450 m away; the race keeps it at a share of the view distance, abeam and
     // ahead of the player (no parallax: it reads as far beyond the city)
-    g.userData.follow = { dx: -0.55, dz: 0.95, size: 450, drop: 105 };
+    g.userData.follow = { dx: -0.3, dz: 1.05, size: 450, drop: 122 };
   } else if (kind === 'dunes') {
     // dune fields beyond the shoulders, lagoons of rain water caught between them
     const sand = flat(0xf2ead6, { roughness: 1 });

@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { ROAD_HALF } from './terrain.js';
 import { scatter } from '../gfx/bake.js';
 import * as P from './props.js';
+import { avenueLamps } from './avenuePlan.js';
 
 const SODIUM = new THREE.Color(1.0, 0.62, 0.28);
 const LED = new THREE.Color(0.85, 0.9, 1.0);
@@ -125,7 +126,8 @@ export class NightLights {
       const hu = side * (ROAD_HALF - 1.6);
       lamps.push({ z, side, base: new THREE.Vector3(x, ground, z), head: new THREE.Vector3(t.xAt(hu, z), ground + 7.6, z), color });
     };
-    if (spacing) {
+    if (route.avenue) for (const l of avenueLamps(t)) add(l.z, l.side, l.led ? LED : SODIUM);
+    else if (spacing) {
       let i = 0;
       for (let z = 20; z < t.end - 10; z += spacing, i++) add(z, i % 2 ? 1 : -1, (i * 7) % 5 === 0 ? LED : SODIUM);
     } else if (route.theme.roadside !== 'jungle') {

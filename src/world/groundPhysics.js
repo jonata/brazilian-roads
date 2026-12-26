@@ -1,5 +1,6 @@
 // Grid sampling shared by the road/terrain meshes and the physics trimeshes.
 import { EDGE, WORLD_HALF, ROAD_HALF, RAIL, ROCK } from './terrain.js';
+import { WALK } from './avenuePlan.js';
 import { groups, GROUP_GROUND } from '../vehicle/carPhysics.js';
 
 export function roadColumns(step = 0.35) {
@@ -91,7 +92,7 @@ export function buildGroundColliders(world, R, terrain, z0 = terrain.start, z1 =
   else for (let z = z0; z < z1; z += 10) {
     const zm = z + 5, h = terrain.heading(zm);
     for (const side of [-1, 1]) {
-      const u = side * 26;
+      const u = side * (terrain.route?.avenue ? WALK + 0.5 : 26); // on the avenue: the trees and kiosks of the sidewalk
       const y = terrain.heightLocal(u, zm);
       colliders.push(world.createCollider(
         R.ColliderDesc.cuboid(0.5, 6, 5.6 / Math.cos(h)).setTranslation(terrain.xAt(u, zm), y + 3, zm)

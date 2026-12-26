@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node tests/physics.test.mjs && node tests/assets.test.mjs && node tests/bake.test.mjs && node tests/layout.test.mjs && node tests/drape.test.mjs && node tests/clothes.test.mjs && node tests/floaters.test.mjs && node tests/serra.test.mjs && node tests/forest.test.mjs",
+    "test": "node tests/physics.test.mjs && node tests/assets.test.mjs && node tests/bake.test.mjs && node tests/layout.test.mjs && node tests/drape.test.mjs && node tests/clothes.test.mjs && node tests/floaters.test.mjs && node tests/serra.test.mjs && node tests/forest.test.mjs && node tests/avenue.test.mjs",
     "assets": "node scripts/optimize-assets.mjs"
   },
   "keywords": [],

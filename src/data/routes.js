@@ -79,10 +79,10 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'rio', curves: 0.55, wear: 1.0, name: 'Avenida Brasil (RJ)', road: 'Av. Brasil', lon: -43.2, lat: -22.9, pin: [11, 0],
+    id: 'rio', avenue: true, curves: 0.55, wear: 1.0, name: 'Avenida Brasil (RJ)', road: 'Av. Brasil', lon: -43.2, lat: -22.9, pin: [11, 0],
     length: 1150, timeLimit: 100, difficulty: 3, landmark: 'cristo',
     blurb: { pt: 'Mate gelado, biscoito de polvilho, blitz em toda esquina e o Cristo de braços abertos (pra não ver o asfalto).', en: 'Iced mate, polvilho biscuits, a police stop on every corner and Christ with open arms (so he does not see the asphalt).' },
-    theme: { sky: 0x141c33, horizon: 0x3a3b5c, fog: 0x262a40, fogDensity: 0.0045, ground: 0x4f6b3a, roadside: 'town', sun: 0.3, time: 'night' },
+    theme: { sky: 0x141c33, horizon: 0x3a3b5c, fog: 0x262a40, fogDensity: 0.0045, ground: 0x4a4a48, roadside: 'city', sun: 0.3, time: 'night' },
     weather: { rainChance: 0.25 },
     mix: { pothole_s: 5, pothole_m: 4, cratera: 2, lombada: 2, tartarugas: 3, seller: 5, performer: 3, drunk: 3, dog: 2, cones: 3 },
     density: 1.2,

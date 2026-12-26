@@ -215,6 +215,7 @@ export class Terrain {
     if (au > ROAD_HALF) {
       // shoulder → shallow ditch → rolling field rising away from the road
       const t = au - ROAD_HALF;
+      if (this.route.avenue) return y + 0.18 * smooth(0.95, 1.5, t); // level sidewalks behind a kerb a car can climb
       y += -0.25 * smooth(0, 1.5, t) + 0.25 * smooth(2.5, 6, t) + (this.wTab ? 0 : Math.max(0, t - 6) * 0.12);
       // the shoulder sits a few centimetres below the asphalt: dropping a wheel off the edge hurts
       y -= this.wear * 0.085 * (1 - smooth(0.25, 1.4, t)) * (0.7 + 0.3 * vnoise(z * 0.3, 4.2));
