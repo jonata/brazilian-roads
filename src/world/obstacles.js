@@ -324,9 +324,10 @@ export class Obstacles {
     e.timer -= dt;
     let speed = 0;
     if (e.fleeing) {
-      e.targetU = Math.sign(e.u || 1) * 11;
+      const verge = this.terrain.wTab ? ROAD_HALF + 0.8 : 11; // no field to run to between rock and rail
+      e.targetU = Math.sign(e.u || 1) * verge;
       speed = 2.2;
-      if (Math.abs(e.u) > 10) e.fleeing = false;
+      if (Math.abs(e.u) > verge - 1) e.fleeing = false;
     } else if (e.timer < 0) {
       e.timer = 3 + this.rnd() * 5;
       // cows love the middle of the road

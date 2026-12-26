@@ -5,6 +5,8 @@ export const ROAD_HALF = 6;      // asphalt half width (two 4 m lanes + shoulder
 export const LANE_OFFSET = 2.2;  // center of each lane from the centerline
 export const EDGE = 7;           // where the road mesh ends and terrain begins
 export const WORLD_HALF = 70;    // terrain half width
+export const RAIL = 1.9;         // guard rail of a mountain road: metres out from the asphalt's edge
+export const ROCK = 3;           // foot of its rock wall, same measure
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -21,7 +23,7 @@ function hash2(x, z) {
   return s - Math.floor(s);
 }
 
-function vnoise(x, z) {
+export function vnoise(x, z) {
   const xi = Math.floor(x), zi = Math.floor(z);
   const xf = x - xi, zf = z - zi;
   const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
@@ -29,10 +31,26 @@ function vnoise(x, z) {
   return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 2 - 1;
 }
 
-const smooth = (e0, e1, x) => {
+export const smooth = (e0, e1, x) => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
 };
+
+// A road down a mountain: legs that cross the slope one way, then the other, joined by tight bends
+// (inner radius ~14 m). The road stays a function of z, so a leg turns at most ~58 degrees off it.
+function switchbacks(t, rnd) {
+  const keys = [[t.start, 0], [62, 0]];
+  let z = 62, dir = rnd() < 0.5 ? -1 : 1, cur = 0;
+  while (z < t.end) {
+    const h = dir * (0.86 + rnd() * 0.16);
+    z += Math.abs(h - cur) * 34;
+    keys.push([z, h]);
+    z += 22 + rnd() * 38;
+    keys.push([z, h]);
+    cur = h; dir = -dir;
+  }
+  return keys;
+}
 
 export class Terrain {
   constructor(route, seed = 1) {
@@ -59,10 +77,11 @@ export class Terrain {
   // sharpness is capped (radius ~45 m) so the inner edge of the 14 m road never pinches.
   // `k` scales how winding the route is (a highway ~0.6, a serra 1.4).
   buildCurve(rnd, k) {
-    const keys = [[this.start, 0], [110, 0]];
+    const mountain = this.route.mountain;
+    const keys = mountain ? switchbacks(this, rnd) : [[this.start, 0], [110, 0]];
     let z = 110, cur = 0;
     let first = true;
-    while (z < this.end) {
+    while (!mountain && z < this.end) {
       z += first ? 30 + rnd() * 40 : (50 + rnd() * 150) / (0.4 + k * 0.6); // the first bend comes early
       first = false;
       keys.push([z, cur]);
@@ -91,6 +110,7 @@ export class Terrain {
         this.sTab[i] = this.sTab[i - 1] + 1 / Math.cos(hm);
       }
     }
+    if (mountain) this.wallTable(keys);
     // the start line sits at x = 0
     const x0 = this.tab(this.xTab, 0), s0 = this.tab(this.sTab, 0);
     for (let i = 0; i < n; i++) { this.xTab[i] -= x0; this.sTab[i] -= s0; }
@@ -100,6 +120,27 @@ export class Terrain {
     const f = Math.min(t.length - 1.001, Math.max(0, z - this.curveZ0)), i = Math.floor(f), a = f - i;
     return t[i] * (1 - a) + t[i + 1] * a;
   }
+
+  // Which side the mountain is on, along the route: +1 on the +u side, -1 on the other, passing
+  // through 0 in the middle of each switchback. A leg heading +x comes down with the slope above it
+  // on its +x side, the next one the other way round.
+  wallTable(keys) {
+    this.wTab = new Float32Array(this.hTab.length);
+    let ki = 0;
+    for (let i = 0; i < this.wTab.length; i++) {
+      const z = this.start + i;
+      while (ki < keys.length - 2 && keys[ki + 1][0] < z) ki++;
+      const [z0, h0] = keys[ki], [z1, h1] = keys[ki + 1] || keys[ki], mid = (z0 + z1) / 2;
+      const a = Math.sign(h0 || h1), b = Math.sign(h1 || h0); // the first straight belongs to the first leg
+      this.wTab[i] = a + (b - a) * smooth(mid - 16, mid + 16, z);
+    }
+  }
+
+  // How much of a rock wall (0..1) or of a drop (0..-1) stands beside the road on the side of `u`.
+  cliff(u, z) { return this.wTab ? Math.sign(u) * this.tab(this.wTab, z) : 0; }
+
+  // Height of the rock wall's top edge above the road.
+  wallHeight(z) { return 9.5 + 3.5 * vnoise(z * 0.035, 8.3) + 1.6 * vnoise(z * 0.13, 2.9); }
 
   // Lateral centerline offset at distance z.
   cx(z) { return this.tab(this.xTab, z); }
@@ -117,7 +158,9 @@ export class Terrain {
   base(z) {
     let y = 0;
     for (const h of this.hills) y += h.a * Math.sin(z * h.f + h.p);
-    return y;
+    if (!this.route.mountain) return y;
+    const s = Math.max(0, this.arc(z) - 60); // a level grid, then downhill all the way
+    return y - (s * s / (s + 40)) * this.route.mountain.grade;
   }
 
   addFeature(f) {
@@ -141,10 +184,16 @@ export class Terrain {
     if (au > ROAD_HALF) {
       // shoulder → shallow ditch → rolling field rising away from the road
       const t = au - ROAD_HALF;
-      y += -0.25 * smooth(0, 1.5, t) + 0.25 * smooth(2.5, 6, t) + Math.max(0, t - 6) * 0.12;
+      y += -0.25 * smooth(0, 1.5, t) + 0.25 * smooth(2.5, 6, t) + (this.wTab ? 0 : Math.max(0, t - 6) * 0.12);
       // the shoulder sits a few centimetres below the asphalt: dropping a wheel off the edge hurts
       y -= this.wear * 0.085 * (1 - smooth(0.25, 1.4, t)) * (0.7 + 0.3 * vnoise(z * 0.3, 4.2));
       y += vnoise(u * 0.08, z * 0.08) * 1.2 * smooth(6, 20, t);
+      if (this.wTab) {
+        const m = this.cliff(u, z);
+        if (m > 0) y += m * (this.wallHeight(z) * smooth(ROCK + 1.3, ROCK + 6.5, t) + 4 * smooth(9, 24, t) - Math.max(0, t - 24) * 0.6); // over a rounded crest, not up for ever: the leg above is not far
+        else y += m * (9 * smooth(RAIL + 0.6, 9, t) + Math.max(0, t - 9) * 0.8);
+        y -= (1 - Math.abs(m)) * Math.max(0, t - 11) * 0.45; // the spur outside a bend falls away too
+      }
       return this.pads.length ? this.level(u, z, y) : y;
     }
     // road crown

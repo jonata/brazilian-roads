@@ -1,7 +1,7 @@
 // Instanced grass along the roadside: a pool of 10 m slabs recycled ahead of the camera,
 // wind-animated in the vertex shader, lit with up-facing normals so it blends into the terrain.
 import * as THREE from 'three';
-import { ROAD_HALF } from './terrain.js';
+import { ROAD_HALF, ROCK } from './terrain.js';
 
 const SLAB = 10;
 
@@ -41,6 +41,7 @@ function clumpGeometry() {
 }
 
 const STYLE = {
+  serra: { base: 0x234a18, tip: 0x7ea045, height: 0.42, density: 1.1 },
   farm: { base: 0x2c4a1a, tip: 0xa6ad58, height: 0.36, density: 1.2 },
   town: { base: 0x30501d, tip: 0x9aa853, height: 0.26, density: 0.85 },
   sertao: { base: 0x6b5a2e, tip: 0xd8c27a, height: 0.3, density: 0.45 },
@@ -115,6 +116,7 @@ export class Grass {
       const patch = Math.sin(x * 0.21 + Math.sin(z * 0.13) * 2) * Math.sin(z * 0.17 + x * 0.05);
       if (patch < -0.55 && rnd() < 0.8) continue;
       if (t.padAt(u, z) && rnd() < 0.8) continue; // trodden yards
+      if (Math.abs(u) > ROAD_HALF + ROCK - 0.4 && t.cliff(u, z) > 0.1) continue; // behind the rock face
       p.set(x, t.height(x, z) - 0.03, z);
       q.setFromAxisAngle(y, rnd() * 6.28);
       const h = this.style.height * (0.5 + rnd() * 0.8 + Math.max(0, patch) * 0.6) * (Math.abs(u) < ROAD_HALF + 2.2 ? 0.6 : 1);

@@ -169,10 +169,10 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'serra', curves: 2.1, hilly: 2.2, wear: 1.0, name: 'Serra do Rio do Rastro (SC)', road: 'SC-390', lon: -49.55, lat: -28.39,
-    length: 1250, timeLimit: 130, difficulty: 4,
+    id: 'serra', curves: 2.1, hilly: 0.8, mountain: { grade: 0.065 }, wear: 1.0, name: 'Serra do Rio do Rastro (SC)', road: 'SC-390', lon: -49.55, lat: -28.39,
+    length: 1250, timeLimit: 200, difficulty: 4,
     blurb: { pt: 'Curva, curva, neblina, vaca, curva. 284 curvas e o freio pedindo socorro.', en: 'Bend, bend, fog, cow, bend. 284 hairpins and your brakes begging for mercy.' },
-    theme: { sky: 0xa8b8c8, horizon: 0xe2e6ea, fog: 0xd3d9df, fogDensity: 0.006, ground: 0x5f8f45, roadside: 'farm', sun: 0.7, time: 'day' },
+    theme: { sky: 0x86aed6, horizon: 0xdfe8ee, fog: 0xc6d5df, fogDensity: 0.0046, ground: 0x35602c, roadside: 'serra', sun: 1.0, time: 'day' },
     weather: { rainChance: 0.3 },
     mix: { pothole_s: 4, pothole_m: 3, cratera: 1, lombada: 1, cow: 4, horse: 2, dog: 1, tree: 2, cones: 3, seller: 1 },
     density: 0.95,

@@ -184,3 +184,24 @@ export function naturalTree(kind, variant = 0) {
   }
   return g;
 }
+
+// The Paraná pine of the southern highlands: a bare mast and a candelabra of upswept branches,
+// each ending in a flat tuft of needles (`leaf`: a mesh of crossed foliage cards, one unit tall).
+export function araucaria(variant, leaf) {
+  const rand = rng(variant * 131 + 977), g = new THREE.Group(), h = 13 + rand() * 3;
+  const limbs = [trunk(rand, h, 0.34, 0.16, 0x6a5b50, 0, 0.01)], tufts = [], bark = new THREE.Color(0x54483f);
+  const tuft = (p, s) => tufts.push(leaf.geometry.clone().applyMatrix4(new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromEuler(new THREE.Euler((rand() - 0.5) * 0.4, rand() * 6.28, (rand() - 0.5) * 0.4)), new THREE.Vector3(s * 0.62, s * 0.85, s * 0.62))));
+  [[0.7, 4.3, 8], [0.82, 3.6, 8], [0.93, 2.5, 7]].forEach(([k, reach, n]) => {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.283 + rand() * 0.5 + k * 9, r = reach * (0.85 + rand() * 0.25), y = h * k;
+      const at = t => new THREE.Vector3(Math.cos(a) * r * t, y - 0.35 * Math.sin(t * 3.14) + 1.5 * t * t, Math.sin(a) * r * t);
+      const limb = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([at(0), at(0.45), at(0.8), at(1)]), 3, 0.06, 3).toNonIndexed();
+      limbs.push(paint(limb, (pt, out) => out.copy(bark)));
+      tuft(at(1).setY(at(1).y - 0.35), 1.15 + rand() * 0.3);
+      tuft(at(0.78).setY(at(0.78).y - 0.3), 0.85 + rand() * 0.3);
+    }
+  });
+  for (let i = 0; i < 4; i++) tuft(new THREE.Vector3((rand() - 0.5) * 0.9, h - 0.2 + rand() * 0.5, (rand() - 0.5) * 0.9), 1.2);
+  g.add(mesh(mergeGeometries(limbs)), new THREE.Mesh(mergeGeometries(tufts), leaf.material));
+  return g;
+}

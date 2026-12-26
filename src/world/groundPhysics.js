@@ -1,5 +1,5 @@
 // Grid sampling shared by the road/terrain meshes and the physics trimeshes.
-import { EDGE, WORLD_HALF } from './terrain.js';
+import { EDGE, WORLD_HALF, ROAD_HALF, RAIL, ROCK } from './terrain.js';
 import { groups, GROUP_GROUND } from '../vehicle/carPhysics.js';
 
 export function roadColumns(step = 0.35) {
@@ -65,8 +65,21 @@ export function buildGroundColliders(world, R, terrain, z0 = terrain.start, z1 =
     const ter = sampleGrid(terrain, z, ze, 2.5, ts, { skipInner: true });
     colliders.push(world.createCollider(R.ColliderDesc.trimesh(ter.pos, ter.idx, flags).setFriction(0.9).setCollisionGroups(g), body));
   }
+  // On a mountain road the rock and the guard rail do it, on either side of the asphalt. Low rails,
+  // tall colliders: nobody goes over the edge.
+  if (terrain.wTab) for (let z = z0; z < z1; z += 4) {
+    const zm = z + 2, h = Math.atan2(terrain.cx(z + 4) - terrain.cx(z), 4);
+    for (const side of [-1, 1]) {
+      const u = side * (ROAD_HALF + (terrain.cliff(side, zm) < 0.15 ? RAIL : ROCK - 0.2) + 0.3);
+      const y = terrain.heightLocal(side * ROAD_HALF, zm);
+      colliders.push(world.createCollider(
+        R.ColliderDesc.cuboid(0.3, 4, 2.5 / Math.cos(h)).setTranslation(terrain.xAt(u, zm), y + 2.5, zm)
+          .setRotation({ x: 0, y: Math.sin(h / 2), z: 0, w: Math.cos(h / 2) }).setFriction(0.2)
+          .setCollisionGroups(groups(GROUP_GROUND, 0xfffe)), body));
+    }
+  }
   // Invisible walls keep everyone near the road.
-  for (let z = z0; z < z1; z += 10) {
+  else for (let z = z0; z < z1; z += 10) {
     const zm = z + 5, h = terrain.heading(zm);
     for (const side of [-1, 1]) {
       const u = side * 26;

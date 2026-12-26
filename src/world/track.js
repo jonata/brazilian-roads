@@ -6,12 +6,13 @@ import { roadTexture, signTexture } from '../gfx/textures.js';
 import { scatter, scatterGLB, consolidate, mergePlain } from '../gfx/bake.js';
 import { asphaltMaps, photoSet, wettable, puddleMask, surfaceUniforms } from '../gfx/surfaces.js';
 import * as P from './props.js';
-import { naturalTree } from './trees.js';
+import { naturalTree, araucaria } from './trees.js';
 import { FLORA, floraCard } from './flora.js';
 import { HOUSE_KITS, houseKit, sobrado } from './houses.js';
 import crowd1 from './img/crowd1.webp';
 import crowd2 from './img/crowd2.webp';
-import { ROAD_HALF, mulberry32 } from './terrain.js';
+import { ROAD_HALF, ROCK, mulberry32 } from './terrain.js';
+import { rockWall, guardRail, chevrons } from './serra.js';
 import { mound, moundTop, roadStrip } from './drape.js';
 
 const BILLBOARDS = {
@@ -82,7 +83,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   const tcols = terrainColumns();
   for (let z = terrain.start - 100; z < terrain.end + 100; z += 200) {
     const s = sampleGrid(terrain, z, z + 200, 2.5, tcols, { skipInner: true, sink: 0.02 });
-    for (let i = 0; i < s.uv.length / 2; i++) { s.uv[i * 2] = s.pos[i * 3] / 6; s.uv[i * 2 + 1] = s.pos[i * 3 + 2] / 6; }
+    for (let i = 0; i < s.uv.length / 2; i++) { s.uv[i * 2] = (s.pos[i * 3] + (route.mountain ? Math.sign(tcols[i % tcols.length]) * Math.abs(s.pos[i * 3 + 1] - terrain.base(s.pos[i * 3 + 2])) : 0)) / 6; s.uv[i * 2 + 1] = s.pos[i * 3 + 2] / 6; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(s.pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2));
@@ -122,18 +123,24 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     jungle: [['amazon', 0.38], ['jungle', 0.17], ['banana', 0.18], ['bamboo', 0.1], ['shrub', 0.1], ['palm', 0.07]],
     carnival: [['palm', 0.6], ['pole', 0.4]], // the sobrado rows below are the town
     dunes: [['palm', 0.3], ['shrub', 0.35], ['fence', 0.2]], // the dunes below are the view
+    serra: [['araucaria', 0.24], ['mango', 0.14], ['bamboo', 0.1], ['shrub', 0.4], ['cerrado', 0.08], ['ipe', 0.04]],
   }[theme.roadside] || [['mango', 1]];
   const dunes = route.landmark === 'dunes' ? planDunes(terrain, rnd) : [];
   const buckets = {}, sideTotal = sideKinds.reduce((t, [, w]) => t + w, 0);
-  const spacing = quality.sceneryDensity;
+  const spacing = quality.sceneryDensity * (route.mountain ? 0.5 : 1); // a leg covers twice its length in z
   for (let z = terrain.start; z < terrain.end; z += spacing) {
     for (const side of [-1, 1]) {
       if (rnd() < 0.25) continue;
       let r = rnd() * sideTotal, k = sideKinds[0][0];
       for (const [name, w] of sideKinds) { if ((r -= w) <= 0) { k = name; break; } }
-      const u = side * (k === 'fence' ? 9.5 : k === 'pole' ? 8 : k === 'shrub' || k === 'xiquexique' ? ROAD_HALF + 2.5 + rnd() * 8 : k === 'amazon' || k === 'euca' ? 14 + rnd() * 30 : 10 + rnd() * 30);
+      let u = side * (k === 'fence' ? 9.5 : k === 'pole' ? 8 : k === 'shrub' || k === 'xiquexique' ? ROAD_HALF + 2.5 + rnd() * 8 : k === 'amazon' || k === 'euca' ? 14 + rnd() * 30 : 10 + rnd() * 30);
       const zz = z + rnd() * spacing;
       if (terrain.padAt(u, zz, 1.5)) continue;
+      if (route.mountain) {
+        // above the rock face, or down the slope past the guard rail
+        const wall = terrain.cliff(u, zz) > 0.1, room = ROAD_HALF + (wall ? ROCK + 6.5 : k === 'shrub' ? 3.2 : 6);
+        u = side * (room + (k === 'shrub' ? rnd() * 7 : rnd() * rnd() * 34));
+      }
       const x = terrain.xAt(u, zz);
       const y = Math.max(terrain.height(x, zz) - 0.05, ...dunes.map(d => moundTop(d.geo, x, zz) - 0.1));
       (buckets[k] ||= []).push({ x, y, z: zz, rot: k === 'fence' ? terrain.heading(zz) : rnd() * 6.28, scale: k === 'fence' || k === 'pole' ? 1 : 0.8 + rnd() * 0.6 });
@@ -158,6 +165,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     },
     palm: props.palm && (list => scatterGLB(group, props.palm, list, { height: 8.5, shadows: shadowsSmall, ...lod('palm') })),
     jungle: props.jungletree && (list => scatterGLB(group, props.jungletree, list, { height: 15, shadows: shadowsSmall, ...lod('jungletree') })),
+    araucaria: list => { for (let v = 0; v < 3; v++) scatterGLB(group, araucaria(v, floraCard('shrub').children[0]), list.filter((_, j) => j % 3 === v), { shadows: shadowsSmall, grounded: false, chunk: quality.shadows > 1 ? 300 : 600 }); },
     banana: props.banana && (list => scatterGLB(group, props.banana, list, { height: 3.4, shadows: shadowsSmall, ...lod('banana') })),
   };
   for (const kind of Object.keys(FLORA)) {
@@ -216,7 +224,30 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     }
     scatterGLB(group, props.zebu, herd, { height: 1.6, shadows: shadowsSmall, ...lod('zebu') });
   }
-  setPieces(group, terrain, rnd, props, theme, shadowsSmall);
+  if (route.mountain) {
+    group.add(...rockWall(terrain, quality), ...guardRail(terrain), ...chevrons(terrain));
+    // bushes hang over the lip of the rock
+    const lip = [];
+    for (let z = terrain.start; z < terrain.end; z += 1.1 + rnd() * 1.6) for (const side of [-1, 1]) {
+      const m = terrain.cliff(side, z);
+      if (m < 0.25) continue;
+      const u = side * (ROAD_HALF + ROCK + 5.2 + rnd() * 1.6), x = terrain.xAt(u, z);
+      lip.push({ x, y: terrain.heightLocal(side * ROAD_HALF, z) + m * terrain.wallHeight(z) - 0.5, z, rot: rnd() * 6.28, scale: 0.7 + rnd() * 0.9 });
+    }
+    imported.shrub(lip);
+    // Atlantic forest over every slope: cards only, no shadows, from the rail down and from the
+    // crest of the rock back. Trees below the road are kept low enough to look over.
+    const woods = { mango: [], cerrado: [], bamboo: [], shrub: [], ipe: [] };
+    const step = quality.shadows > 1 ? 0.28 : quality.surfaceMaps ? 0.5 : 1.2;
+    for (let z = terrain.start; z < terrain.end; z += step) for (const side of [-1, 1]) {
+      const m = terrain.cliff(side, z), t = m > 0.1 ? ROCK + 7.5 + rnd() ** 1.4 * 42 : 5 + rnd() ** 1.4 * 52;
+      if (Math.abs(m) < 0.5 && t < 16) continue; // the bends stay open to the view
+      const u = side * (ROAD_HALF + t), x = terrain.xAt(u, z), r = rnd();
+      const kind = t < 9 || r < 0.38 ? 'shrub' : r < 0.66 ? 'mango' : r < 0.88 ? 'cerrado' : r < 0.97 ? 'bamboo' : 'ipe';
+      woods[kind].push({ x, y: terrain.height(x, z) - 0.25, z, rot: rnd() * 6.28, scale: kind === 'shrub' ? 1.2 + rnd() * 1.3 : 0.5 + rnd() * 0.4 });
+    }
+    for (const [k, list] of Object.entries(woods)) scatterGLB(group, floraCard(k), list, { height: FLORA[k].height, shadows: false, chunk: 300 });
+  } else setPieces(group, terrain, rnd, props, theme, shadowsSmall);
 
   // ---- route signs & billboards ----
   const signs = [];
@@ -228,7 +259,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     signs.push({ obj: sign, text: s });
   });
   const ads = BILLBOARDS[lang] || BILLBOARDS.pt;
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < (route.mountain ? 0 : 4); i++) {
     const z = 90 + ((terrain.length - 120) * i) / 4 + rnd() * 40;
     const b = P.billboard(ads[(Math.floor(rnd() * ads.length) + i) % ads.length], i % 2 ? { bg: '#ffd23f', fg: '#1d3557' } : undefined);
     place(b, terrain, z, ROAD_HALF + 5);

@@ -1,6 +1,7 @@
 // Sky, sun, fog, day/night, rain and random weather events.
 import * as THREE from 'three';
 import { createSky, sunDirection } from '../gfx/sky.js';
+import { mountainRanges } from './serra.js';
 import { surfaceUniforms } from '../gfx/surfaces.js';
 
 const BEAM_UP = 6;
@@ -35,7 +36,7 @@ export class Environment {
       this.stars = new THREE.Points(g, new THREE.PointsMaterial({ size: 2.6, sizeAttenuation: false, fog: false, map: new THREE.CanvasTexture(c), vertexColors: true, transparent: true, depthWrite: false }));
       scene.add(this.stars);
     }
-    this.horizon = horizonHills(th, quality, this.night);
+    this.horizon = route.mountain ? mountainRanges(th, quality.far) : horizonHills(th, quality, this.night);
     scene.add(this.horizon);
     scene.fog = new THREE.FogExp2(th.fog, th.fogDensity);
     this.baseFog = th.fogDensity;

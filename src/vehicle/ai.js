@@ -32,6 +32,12 @@ export class AIDriver {
       const slow = top * (1 - this.caution * 0.75 * Math.min(1, severity));
       target = Math.min(target, Math.max(6 + (1 - this.caution) * 8, slow));
     }
+    // mountain switchbacks: arrive at each bend no faster than the tyres can hold it
+    if (t.wTab) for (let z = v.z; z < v.z + 45; z += 5) {
+      const ds = t.arc(z + 4) - t.arc(z - 4), k = Math.abs(t.heading(z + 4) - t.heading(z - 4)) / ds;
+      const hold = Math.sqrt((4.2 + this.aggression * 1.6) * game.env.grip / Math.max(k, 1e-3));
+      target = Math.min(target, Math.sqrt(hold * hold + 2 * 3.5 * Math.max(0, t.arc(z) - t.arc(v.z) - 4)));
+    }
     const seg = t.segmentAt(v.z + 15);
     if (seg && seg.type !== 'obras') target = Math.min(target, top * (0.75 - this.caution * 0.4));
     // stop zones
@@ -47,7 +53,7 @@ export class AIDriver {
       if (dz > 0 && dz < 12 && Math.abs(o.u - v.u) < 1.8) target = Math.min(target, Math.max(0, o.speed - 1));
     }
     // steering: pure pursuit toward a point on the chosen line
-    const lz = v.z + Math.max(6, speed * 0.7);
+    const lz = v.z + Math.max(6, speed * 0.7) * (t.wTab ? Math.cos(t.heading(v.z)) : 1);
     const tx = t.xAt(this.targetU, lz);
     const p = v.phys.position();
     const r = v.phys.body.rotation();
