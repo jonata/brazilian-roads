@@ -117,6 +117,7 @@ export class Grass {
       if (patch < -0.55 && rnd() < 0.8) continue;
       if (t.padAt(u, z) && rnd() < 0.8) continue; // trodden yards
       if (Math.abs(u) > ROAD_HALF + ROCK - 0.4 && t.cliff(u, z) > 0.1) continue; // behind the rock face
+      if (t.clearings && (Math.abs(u) > t.forestEdge(side, z) + 2.5 || (Math.abs(u) > 11 && t.forestEdge(side, z) > 20 && rnd() < 0.75))) continue; // under the trees, or burnt off
       p.set(x, t.height(x, z) - 0.03, z);
       q.setFromAxisAngle(y, rnd() * 6.28);
       const h = this.style.height * (0.5 + rnd() * 0.8 + Math.max(0, patch) * 0.6) * (Math.abs(u) < ROAD_HALF + 2.2 ? 0.6 : 1);

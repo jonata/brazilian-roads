@@ -70,6 +70,7 @@ export class Terrain {
     this.segments = [];   // {type:'dirt'|'mud'|'flood'|'obras', z0, z1}
     this.pads = [];       // level building plots: {side, u0, u1, z0, z1, y} (u as distance from the centerline)
     this.bucket = new Map(); // z-bucket index of features for fast height lookup
+    if (route.forest) this.plantForest(seed);
   }
 
   // The road as a heading profile: straights, bends that ease into a target heading and S-bends,
@@ -134,6 +135,36 @@ export class Terrain {
       const a = Math.sign(h0 || h1), b = Math.sign(h1 || h0); // the first straight belongs to the first leg
       this.wTab[i] = a + (b - a) * smooth(mid - 16, mid + 16, z);
     }
+  }
+
+  // The forest of the Amazon routes stands on both sides of a cleared verge. Three plots per route
+  // have been cut down to twice the depth and more.
+  plantForest(seed) {
+    this.forestSeed = seed * 3.7;
+    this.clearings = [0.2, 0.47, 0.76].map((at, i) => ({
+      z: this.length * (at + 0.05 * vnoise(seed * 1.3, i * 7.1)), side: (seed + i) % 2 ? 1 : -1, len: 52 + 12 * vnoise(seed * 2.1, i * 3.3), depth: 27 + 5 * vnoise(seed, i * 5.7),
+    }));
+    // length of the edge itself, for whatever is laid along it: in and out of the plots
+    this.edgeS = {};
+    for (const side of [-1, 1]) {
+      const tab = (this.edgeS[side] = new Float32Array(this.hTab.length));
+      for (let i = 1; i < tab.length; i++) {
+        const z = this.start + i;
+        tab[i] = tab[i - 1] + Math.hypot(this.arc(z) - this.arc(z - 1), this.forestEdge(side, z) - this.forestEdge(side, z - 1));
+      }
+    }
+  }
+
+  edgeLength(side, z) {
+    const lo = this.start, hi = this.start + this.hTab.length - 1;
+    return this.tab(this.edgeS[side], Math.min(hi, Math.max(lo, z))) + Math.min(0, z - lo) + Math.max(0, z - hi);
+  }
+
+  // Distance from the centreline to the first plants of the forest.
+  forestEdge(side, z) {
+    let e = 14.4 + 1.5 * vnoise(z * 0.045, side * 7.7 + this.forestSeed) + 0.8 * vnoise(z * 0.21, side * 3.1 + this.forestSeed);
+    for (const c of this.clearings) if (c.side === side) e += c.depth * smooth(c.len / 2 + 9, c.len / 2 - 9, Math.abs(z - c.z));
+    return e;
   }
 
   // How much of a rock wall (0..1) or of a drop (0..-1) stands beside the road on the side of `u`.

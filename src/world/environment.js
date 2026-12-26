@@ -36,7 +36,7 @@ export class Environment {
       this.stars = new THREE.Points(g, new THREE.PointsMaterial({ size: 2.6, sizeAttenuation: false, fog: false, map: new THREE.CanvasTexture(c), vertexColors: true, transparent: true, depthWrite: false }));
       scene.add(this.stars);
     }
-    this.horizon = route.mountain ? mountainRanges(th, quality.far) : horizonHills(th, quality, this.night);
+    this.horizon = route.mountain ? mountainRanges(th, quality.far) : horizonHills(th, quality, this.night, route.forest);
     scene.add(this.horizon);
     scene.fog = new THREE.FogExp2(th.fog, th.fogDensity);
     this.baseFog = th.fogDensity;
@@ -176,15 +176,16 @@ export class Environment {
 // Two rings of distant hill silhouettes that travel with the player, just inside the far plane:
 // a layered horizon instead of the terrain mesh simply ending against the sky. Coloured between
 // the fog and the ground so the haze swallows them gradually.
-function horizonHills(th, quality, night) {
+// Over the Amazon there are no hills, only the ragged line of the canopy (`flat`).
+function horizonHills(th, quality, night, flat = false) {
   const g = new THREE.Group();
   const R = (quality.far + 80) * 0.86;
   const fog = new THREE.Color(th.fog), ground = new THREE.Color(th.ground);
   [[R, 0.45, 1.0, 7], [R * 0.78, 0.62, 0.7, 13]].forEach(([r, mixK, amp, seed]) => {
-    const N = 160, pos = [], idx = [];
+    const N = flat ? 700 : 160, pos = [], idx = [];
     for (let i = 0; i <= N; i++) {
       const a = (i / N) * Math.PI * 2;
-      const h = amp * (14 + 10 * Math.sin(a * 3 + seed) + 7 * Math.sin(a * 7.3 + seed * 2) + 4 * Math.sin(a * 17 + seed * 3) + 2 * Math.sin(a * 41 + seed));
+      const h = flat ? amp * (13 + 1.5 * Math.sin(a * 5 + seed) + 1.6 * Math.sin(a * 67 + seed) + 1.4 * Math.sin(a * 131 + seed * 2) + 1.2 * Math.sin(a * 223)) : amp * (14 + 10 * Math.sin(a * 3 + seed) + 7 * Math.sin(a * 7.3 + seed * 2) + 4 * Math.sin(a * 17 + seed * 3) + 2 * Math.sin(a * 41 + seed));
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       pos.push(x, -10, z, x, Math.max(2, h), z);
       if (i < N) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }

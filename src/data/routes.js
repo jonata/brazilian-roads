@@ -139,7 +139,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'transamazonica', curves: 0.6, wear: 1.6, surface: 'dirt', name: 'Transamazônica (PA)', road: 'BR-230', lon: -52.2, lat: -3.6,
+    id: 'transamazonica', forest: true, curves: 0.6, wear: 1.6, surface: 'dirt', name: 'Transamazônica (PA)', road: 'BR-230', lon: -52.2, lat: -3.6,
     length: 1350, timeLimit: 125, difficulty: 4,
     blurb: { pt: 'Inaugurada em 1972. Asfaltada em: em breve. Poeira vermelha até no pensamento.', en: 'Opened in 1972. Paved: coming soon. Red dust even in your thoughts.' },
     theme: { sky: 0xa9c6dc, horizon: 0xf0dcc0, fog: 0xd6c9b2, fogDensity: 0.0055, ground: 0x5d8a3a, roadside: 'jungle', sun: 1.1, time: 'day' },
@@ -154,7 +154,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'acre', curves: 1.15, wear: 1.4, name: 'Rumo ao Acre', road: 'BR-364', lon: -70.0, lat: -9.5,
+    id: 'acre', forest: true, curves: 1.15, wear: 1.4, name: 'Rumo ao Acre', road: 'BR-364', lon: -70.0, lat: -9.5,
     length: 1300, timeLimit: 120, difficulty: 4, fogRoute: true,
     blurb: { pt: 'Uma estrada para um lugar que talvez não exista. O GPS discorda de si mesmo.', en: 'A road to a place that may not exist. The GPS disagrees with itself.' },
     theme: { sky: 0xb7c4cc, horizon: 0xdfe5e8, fog: 0xd4dbe0, fogDensity: 0.012, ground: 0x4f8a3c, roadside: 'jungle', sun: 0.6, time: 'day' },
@@ -184,7 +184,7 @@ export const ROUTES = [
     ],
   },
   {
-    id: 'br319', curves: 0.95, wear: 1.8, name: 'BR-319 Manaus–Porto Velho', road: 'BR-319', lon: -62.0, lat: -6.0,
+    id: 'br319', forest: true, curves: 0.95, wear: 1.8, name: 'BR-319 Manaus–Porto Velho', road: 'BR-319', lon: -62.0, lat: -6.0,
     length: 1400, timeLimit: 140, difficulty: 5, boss: true,
     blurb: { pt: 'O chefe final. Lama até o retrovisor, crateras com ecossistema próprio.', en: 'The final boss. Mud to the mirrors, craters with their own ecosystem.' },
     theme: { sky: 0x1b2433, horizon: 0x3a4658, fog: 0x2a3340, fogDensity: 0.009, ground: 0x3d5e2c, roadside: 'jungle', sun: 0.25, time: 'night' },

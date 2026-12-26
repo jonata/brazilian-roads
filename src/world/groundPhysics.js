@@ -78,6 +78,15 @@ export function buildGroundColliders(world, R, terrain, z0 = terrain.start, z1 =
           .setCollisionGroups(groups(GROUP_GROUND, 0xfffe)), body));
     }
   }
+  // The forest is a wall already: it stops a car where its first trunks stand.
+  else if (terrain.clearings) for (let z = z0; z < z1; z += 5) for (const side of [-1, 1]) {
+    const [a, b] = [z, z + 5].map(q => ({ x: terrain.xAt(side * (terrain.forestEdge(side, q) + 1.6), q), z: q }));
+    const zm = z + 2.5, x = (a.x + b.x) / 2, h = Math.atan2(b.x - a.x, 5);
+    colliders.push(world.createCollider(
+      R.ColliderDesc.cuboid(0.4, 6, Math.hypot(b.x - a.x, 5) / 2 + 0.4).setTranslation(x, terrain.height(x, zm) + 3, zm)
+        .setRotation({ x: 0, y: Math.sin(h / 2), z: 0, w: Math.cos(h / 2) })
+        .setCollisionGroups(groups(GROUP_GROUND, 0xfffe)), body));
+  }
   // Invisible walls keep everyone near the road.
   else for (let z = z0; z < z1; z += 10) {
     const zm = z + 5, h = terrain.heading(zm);

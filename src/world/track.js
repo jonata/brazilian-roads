@@ -13,6 +13,7 @@ import crowd1 from './img/crowd1.webp';
 import crowd2 from './img/crowd2.webp';
 import { ROAD_HALF, ROCK, mulberry32 } from './terrain.js';
 import { rockWall, guardRail, chevrons } from './serra.js';
+import { forestWall, forestRoof, forestEdgePlants, clearedLand } from './amazon.js';
 import { mound, moundTop, roadStrip } from './drape.js';
 
 const BILLBOARDS = {
@@ -92,7 +93,9 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       const t = Math.abs(tcols[i % tcols.length]) - ROAD_HALF, zz = s.pos[i * 3 + 2];
       const reach = 3 + 2.5 * (0.5 + 0.5 * Math.sin(zz * 0.09 + Math.sin(zz * 0.023) * 3));
       shoulder[i * 3] = Math.max(0, Math.min(1, (reach - t) / 2.5)) * 0.95;
-      if (terrain.padAt(tcols[i % tcols.length], zz, 0.1)) shoulder[i * 3] = Math.max(shoulder[i * 3], sand ? 0.3 : 0.72); // beaten-earth yard
+      const uu = tcols[i % tcols.length];
+      if (terrain.clearings && Math.abs(uu) > 11 && terrain.forestEdge(Math.sign(uu), zz) > 20) shoulder[i * 3] = 0.8; // cleared and burnt
+      if (terrain.padAt(uu, zz, 0.1)) shoulder[i * 3] = Math.max(shoulder[i * 3], sand ? 0.3 : 0.72); // beaten-earth yard
     }
     g.setAttribute('surf', new THREE.BufferAttribute(shoulder, 3));
     g.setIndex(new THREE.BufferAttribute(s.idx, 1));
@@ -120,7 +123,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     farm: [['mango', 0.22], ['cerrado', 0.1], ['ipe', 0.06], ['euca', 0.08], ['bamboo', 0.05], ['shrub', 0.12], ['palm', 0.08], ['fence', 0.17]],
     town: [['mango', 0.18], ['ipe', 0.08], ['shrub', 0.1], ['palm', 0.12], ['pole', 0.1]],
     sertao: [['mandacaru', 0.18], ['xiquexique', 0.16], ['caatinga', 0.33], ['fence', 0.13], ['cerrado', 0.1]],
-    jungle: [['amazon', 0.38], ['jungle', 0.17], ['banana', 0.18], ['bamboo', 0.1], ['shrub', 0.1], ['palm', 0.07]],
+    jungle: [['jungle', 0.12], ['palm', 0.1], ['', 0.78]], // the few modelled trees; the forest itself is amazon.js
     carnival: [['palm', 0.6], ['pole', 0.4]], // the sobrado rows below are the town
     dunes: [['palm', 0.3], ['shrub', 0.35], ['fence', 0.2]], // the dunes below are the view
     serra: [['araucaria', 0.24], ['mango', 0.14], ['bamboo', 0.1], ['shrub', 0.4], ['cerrado', 0.08], ['ipe', 0.04]],
@@ -135,6 +138,10 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       for (const [name, w] of sideKinds) { if ((r -= w) <= 0) { k = name; break; } }
       let u = side * (k === 'fence' ? 9.5 : k === 'pole' ? 8 : k === 'shrub' || k === 'xiquexique' ? ROAD_HALF + 2.5 + rnd() * 8 : k === 'amazon' || k === 'euca' ? 14 + rnd() * 30 : 10 + rnd() * 30);
       const zz = z + rnd() * spacing;
+      if (route.forest) {
+        if (!k) continue;
+        u = side * (terrain.forestEdge(side, zz) + 0.5 + rnd() * 2);
+      }
       if (terrain.padAt(u, zz, 1.5)) continue;
       if (route.mountain) {
         // above the rock face, or down the slope past the guard rail
@@ -169,7 +176,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     banana: props.banana && (list => scatterGLB(group, props.banana, list, { height: 3.4, shadows: shadowsSmall, ...lod('banana') })),
   };
   for (const kind of Object.keys(FLORA)) {
-    const low = kind === 'shrub' || kind === 'xiquexique';
+    const low = kind === 'shrub' || kind === 'mata' || kind === 'xiquexique';
     imported[kind] = list => scatterGLB(group, floraCard(kind), list.map(t => ({ ...t, scale: t.scale * (low ? 1 : 0.85) })), { height: FLORA[kind].height, shadows: low ? false : shadowsSmall });
   }
   for (const [k, list] of Object.entries(buckets)) {
@@ -213,7 +220,30 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   }
 
   // ---- grazing zebu cattle and roadside set pieces ----
-  if (props.zebu && ['farm', 'town', 'sertao'].includes(theme.roadside)) {
+  if (route.forest) {
+    group.add(...forestWall(terrain, quality, theme.time === 'night'), ...forestRoof(terrain, quality), ...clearedLand(terrain, rnd));
+    for (const [k, list] of Object.entries(forestEdgePlants(terrain, quality, rnd))) {
+      if (k === 'banana') imported.banana?.(list);
+      else scatterGLB(group, floraCard(k), list, { height: FLORA[k].height, shadows: false, chunk: 300 });
+    }
+    // cattle where the trees were, and the sign that never came down
+    const herd = [];
+    terrain.clearings.forEach((c, i) => {
+      for (let n = 0; n < 6; n++) {
+        const z = c.z + (rnd() - 0.5) * c.len * 0.8, u = c.side * (15 + rnd() * 18), x = terrain.xAt(u, z);
+        herd.push({ x, y: terrain.height(x, z) - 0.05, z, rot: rnd() * 6.28, scale: 0.9 + rnd() * 0.25 });
+      }
+      const text = [
+        { pt: 'RESERVA FLORESTAL: PROIBIDO DESMATAR', en: 'FOREST RESERVE: NO LOGGING' },
+        { pt: 'VENDE-SE TERRENO SEM MATO', en: 'LAND FOR SALE, TREES ALREADY REMOVED' },
+        { pt: 'REFLORESTAMENTO: EM BREVE', en: 'REFORESTATION: COMING SOON' },
+      ][i];
+      const s = P.signPost(text[lang] || text.pt, { bg: ['#1f6b3a', '#f4f1e8', '#ffd23f'][i], fg: i ? '#1c1c1c' : undefined, w: 3.4, h: 1.4 });
+      place(s, terrain, c.z - c.len * 0.1, c.side * 12.5);
+      group.add(s);
+    });
+    if (props.zebu) scatterGLB(group, props.zebu, herd, { height: 1.6, shadows: shadowsSmall, ...lod('zebu') });
+  } else if (props.zebu && ['farm', 'town', 'sertao'].includes(theme.roadside)) {
     const herd = [];
     for (let z = 60; z < terrain.length; z += 45 + rnd() * 60) {
       const u = (rnd() < 0.5 ? -1 : 1) * (16 + rnd() * 30), x = terrain.xAt(u, z);
@@ -550,7 +580,7 @@ function setPieces(group, terrain, rnd, props, theme, shadows) {
       sign.rotation.y = face + Math.PI;
       group.add(sign);
     } else if (kind === 'wreck') {
-      out.wreck.push(at(side * (ROAD_HALF + 6 + rnd() * 4), z, face + (rnd() - 0.5) * 0.8));
+      out.wreck.push(at(side * (ROAD_HALF + (terrain.clearings ? 5 + rnd() * 1.5 : 6 + rnd() * 4)), z, face + (rnd() - 0.5) * 0.8));
     } else {
       out.box.push(at(u0, z, face + Math.PI));
       out.crate.push(at(u0 + side * 1.2, z + 1.2, rnd() * 6.28), at(u0 + side * 1.2, z + 2.1, rnd() * 6.28));

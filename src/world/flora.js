@@ -25,12 +25,29 @@ export const FLORA = {
   shrub: { url: shrub, aspect: 716 / 256, height: 1.4 },
   mandacaru: { url: mandacaru, aspect: 234 / 512, height: 5 },
   xiquexique: { url: xiquexique, aspect: 386 / 256, height: 1.3 },
+  // the same plants without their flowers, for the deep green of the Amazon (`tint`: hue laid over)
+  mata: { url: shrub, aspect: 716 / 256, height: 1.4, tint: '#3f7a22' },
+  taquara: { url: bamboo, aspect: 480 / 512, height: 9, tint: '#4a7f26' },
 };
 
 // All species share one atlas (4 x 3 slots of 512 px) and one material, so the track's merge
 // pass draws every tree and shrub of a stretch of road in one call. Images fill in as they load.
 const SLOT = 512, PAD = 40, COLS = 4, ROWS = 3; // wide gutters: low mips would bleed in the neighbours
 const KINDS = Object.keys(FLORA);
+
+// The picture with its light and shade kept and its hue replaced.
+export function tinted(img, tint) {
+  if (!tint) return img;
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const x = c.getContext('2d');
+  x.drawImage(img, 0, 0);
+  x.globalCompositeOperation = 'color'; x.globalAlpha = 0.8;
+  x.fillStyle = tint; x.fillRect(0, 0, c.width, c.height);
+  x.globalCompositeOperation = 'destination-in'; x.globalAlpha = 1; // the fill also reached the empty parts
+  x.drawImage(img, 0, 0);
+  return c;
+}
+
 let atlas = null;
 function atlasMaterial() {
   if (atlas) return atlas;
@@ -42,7 +59,7 @@ function atlasMaterial() {
   KINDS.forEach((kind, i) => {
     const img = new Image();
     img.onload = () => {
-      ctx.drawImage(img, (i % COLS) * SLOT + PAD, Math.floor(i / COLS) * SLOT + PAD, SLOT - PAD * 2, SLOT - PAD * 2);
+      ctx.drawImage(tinted(img, FLORA[kind].tint), (i % COLS) * SLOT + PAD, Math.floor(i / COLS) * SLOT + PAD, SLOT - PAD * 2, SLOT - PAD * 2);
       map.needsUpdate = true;
     };
     img.src = FLORA[kind].url;
