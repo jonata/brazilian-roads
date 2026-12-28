@@ -34,6 +34,7 @@ function hill(terrain, material) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('surf', new THREE.BufferAttribute(new Float32Array(pos.length), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.length).map((_, i) => [0.7, 0.95, 0.7][i % 3]), 3)); // the green of the pastures around it
   g.setIndex(idx);
   g.computeVertexNormals();
   const m = new THREE.Mesh(g, material);

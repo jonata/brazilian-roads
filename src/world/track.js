@@ -8,7 +8,9 @@ import { asphaltMaps, photoSet, wettable, puddleMask, surfaceUniforms } from '..
 import * as P from './props.js';
 import { naturalTree, araucaria } from './trees.js';
 import { FLORA, floraCard } from './flora.js';
-import { HOUSE_KITS, houseKit, sobrado } from './houses.js';
+import { houseKit, sobrado, streetKits } from './houses.js';
+import { buildCountryside } from './countryside.js';
+import { cropAt, groundTone, FENCE } from './farmland.js';
 import crowd1 from './img/crowd1.webp';
 import crowd2 from './img/crowd2.webp';
 import { ROAD_HALF, ROCK, mulberry32 } from './terrain.js';
@@ -83,7 +85,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   // Low quality keeps only the albedo: the extra lookups over the whole field cost weak GPUs most
   const maps = quality.surfaceMaps ? { normalMap: ground.normal, roughnessMap: ground.rough } : {};
   // the shoulders erode to bare earth (red laterite) for a few metres, ragged, then grass takes over
-  const terMat = wettable(new THREE.MeshStandardMaterial({ map: ground.map, ...maps, color: tint, roughness: 1 }), { puddles: false, macro: 0.55, gloss: 0.45, surf: photoSet('laterite').map, grey: sand });
+  const terMat = wettable(new THREE.MeshStandardMaterial({ map: ground.map, ...maps, color: tint, roughness: 1, vertexColors: !!terrain.farm }), { puddles: false, macro: 0.55, gloss: 0.45, surf: photoSet('laterite').map, grey: sand, detile: !!terrain.farm && quality.surfaceMaps });
   if (route.mountain) sinkIntoMist(terMat);
   const tcols = terrainColumns();
   for (let z = terrain.start - 100; z < terrain.end + 100; z += 200) {
@@ -92,7 +94,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(s.pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2));
-    const shoulder = new Float32Array((s.pos.length / 3) * 3);
+    const shoulder = new Float32Array((s.pos.length / 3) * 3), tone = terrain.farm && new Float32Array(s.pos.length);
     for (let i = 0; i < s.pos.length / 3; i++) {
       const t = Math.abs(tcols[i % tcols.length]) - ROAD_HALF, zz = s.pos[i * 3 + 2];
       const reach = 3 + 2.5 * (0.5 + 0.5 * Math.sin(zz * 0.09 + Math.sin(zz * 0.023) * 3));
@@ -100,9 +102,15 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       const uu = tcols[i % tcols.length];
       if (route.avenue) shoulder[i * 3] = 0;
       if (terrain.clearings && Math.abs(uu) > 11 && terrain.forestEdge(Math.sign(uu), zz) > 20) shoulder[i * 3] = 0.8; // cleared and burnt
+      if (tone) {
+        const t = groundTone(terrain, uu, zz);
+        tone.set(t.color, i * 3);
+        shoulder[i * 3] = Math.max(shoulder[i * 3], t.bare, terrain.farm.gates.some(g => g.side === Math.sign(uu) && Math.abs(g.z - zz) < 2.2) && Math.abs(uu) < 58 ? 0.8 : 0); // and the track in through a gate
+      }
       if (terrain.padAt(uu, zz, 0.1)) shoulder[i * 3] = Math.max(shoulder[i * 3], sand ? 0.3 : 0.72); // beaten-earth yard
     }
     g.setAttribute('surf', new THREE.BufferAttribute(shoulder, 3));
+    if (tone) g.setAttribute('color', new THREE.BufferAttribute(tone, 3));
     if (route.mountain) g.setAttribute('mist', new THREE.BufferAttribute(valleyMist(terrain, s.pos, tcols), 1));
     g.setIndex(new THREE.BufferAttribute(s.idx, 1));
     g.computeVertexNormals();
@@ -126,8 +134,8 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   // ---- scenery (instanced) ----
   // photo-card species (flora.js) where they fit the biome, imported or procedural models otherwise
   const sideKinds = {
-    farm: [['mango', 0.22], ['cerrado', 0.1], ['ipe', 0.06], ['euca', 0.08], ['bamboo', 0.05], ['shrub', 0.12], ['palm', 0.08], ['fence', 0.17]],
-    town: [['mango', 0.18], ['ipe', 0.08], ['shrub', 0.1], ['palm', 0.12], ['pole', 0.1]],
+    farm: [['mango', 0.22], ['cerrado', 0.1], ['ipe', 0.06], ['shrub', 0.14], ['palm', 0.06], ['', 0.15]],
+    town: [['mango', 0.18], ['ipe', 0.08], ['shrub', 0.12], ['palm', 0.08], ['pole', 0.1]],
     sertao: [['mandacaru', 0.18], ['xiquexique', 0.16], ['caatinga', 0.33], ['fence', 0.13], ['cerrado', 0.1]],
     jungle: [['jungle', 0.12], ['palm', 0.1], ['', 0.78]], // the few modelled trees; the forest itself is amazon.js
     carnival: [['palm', 0.6], ['pole', 0.4]], // the sobrado rows below are the town
@@ -150,7 +158,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
         if (!k) continue;
         u = side * (terrain.forestEdge(side, zz) + 0.5 + rnd() * 2);
       }
-      if (terrain.padAt(u, zz, 1.5)) continue;
+      if (!k || terrain.padAt(u, zz, 1.5) || cropAt(terrain, u, zz)) continue;
       if (route.mountain) {
         // above the rock face, or down the slope past the guard rail
         const wall = terrain.cliff(u, zz) > 0.1, room = ROAD_HALF + (wall ? ROCK + 6.5 : k === 'shrub' ? 3.2 : 6);
@@ -169,14 +177,10 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   // below high, longer chunks: fewer draw calls for a little less culling
   const lod = name => ({ chunk: quality.shadows > 1 ? 150 : 450, ...(propsFar?.[name] ? { far: propsFar[name], lods } : {}) });
   const imported = {
-    // photographed Brazilian facades on simple one-storey kits, half of them with a water tank
+    // photographed Brazilian fronts on one-storey kits (houses.js)
     house: list => {
-      const kits = theme.roadside === 'farm' || theme.roadside === 'town' ? HOUSE_KITS : ['house', 'mercadinho'];
-      const n = kits.length * 2;
-      for (let i = 0; i < n; i++) {
-        const part = list.filter((_, j) => j % n === i);
-        if (part.length) scatterGLB(group, houseKit(kits[i % kits.length], i >= kits.length), part, { shadows: shadowsBig, grounded: false });
-      }
+      const kits = streetKits(theme.roadside), order = [...list].sort((a, b) => a.z - b.z); // no two alike in a row
+      kits.forEach((kit, i) => scatterGLB(group, houseKit(kit), order.filter((_, j) => j % kits.length === i), { shadows: shadowsBig, grounded: false }));
     },
     palm: props.palm && (list => scatterGLB(group, props.palm, list, { height: 8.5, shadows: shadowsSmall, ...lod('palm') })),
     jungle: props.jungletree && (list => scatterGLB(group, props.jungletree, list, { height: 15, shadows: shadowsSmall, ...lod('jungletree') })),
@@ -254,13 +258,19 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   } else if (props.zebu && ['farm', 'town', 'sertao'].includes(theme.roadside)) {
     const herd = [];
     for (let z = 60; z < terrain.length; z += 45 + rnd() * 60) {
-      const u = (rnd() < 0.5 ? -1 : 1) * (16 + rnd() * 30), x = terrain.xAt(u, z);
+      const u = (rnd() < 0.5 ? -1 : 1) * (18 + rnd() * 28), x = terrain.xAt(u, z);
+      if (cropAt(terrain, u, z - 5) || cropAt(terrain, u, z + 5) || terrain.padAt(u, z, 6)) continue;
       for (let n = 0, cnt = 1 + Math.floor(rnd() * 3); n < cnt; n++) {
         const zz = z + (rnd() - 0.5) * 8, xx = x + (rnd() - 0.5) * 8;
         herd.push({ x: xx, y: terrain.height(xx, zz) - 0.05, z: zz, rot: rnd() * 6.28, scale: 0.9 + rnd() * 0.25 });
       }
     }
     scatterGLB(group, props.zebu, herd, { height: 1.6, shadows: shadowsSmall, ...lod('zebu') });
+  }
+  if (terrain.farm) {
+    buildCountryside(group, terrain, quality, rnd, terMat);
+    const names = lang === 'en' ? ['HOPE FARM (FOR SALE)', 'RANCH: THE COW HAS RIGHT OF WAY', 'FARM OF THE THIRD POTHOLE'] : ['FAZENDA ESPERANÇA (VENDE-SE)', 'SÍTIO A VACA TEM PREFERÊNCIA', 'FAZENDA TERCEIRO BURACO'];
+    terrain.farm.gates.forEach((gate, i) => { const o = farmGate(names[i % names.length]); place(o, terrain, gate.z, gate.side * FENCE, gate.side > 0 ? Math.PI / 2 : -Math.PI / 2); group.add(o); });
   }
   if (route.mountain) {
     group.add(...rockWall(terrain, quality), ...guardRail(terrain), ...chevrons(terrain));
@@ -321,7 +331,8 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   });
   const ads = BILLBOARDS[lang] || BILLBOARDS.pt;
   for (let i = 0; i < (route.mountain || route.avenue ? 0 : 4); i++) {
-    const z = 90 + ((terrain.length - 120) * i) / 4 + rnd() * 40;
+    let z = 90 + ((terrain.length - 120) * i) / 4 + rnd() * 40;
+    while (terrain.farm?.gates.some(g => g.side > 0 && Math.abs(g.z - z) < 14)) z += 10; // not in front of a farm's gate
     const b = P.billboard(ads[(Math.floor(rnd() * ads.length) + i) % ads.length], i % 2 ? { bg: '#ffd23f', fg: '#1d3557' } : undefined);
     place(b, terrain, z, ROAD_HALF + 5);
     group.add(b);
@@ -533,6 +544,23 @@ export function place(obj, terrain, z, u, yaw = 0) {
   return obj;
 }
 
+// A farm's way in: two trunks, a beam with the name on a board, and the gate left open.
+function farmGate(text) {
+  const g = new THREE.Group(), add = (hex, w, h, d, x, y, z) => { const b = P.box(w, h, d, hex); b.position.set(x, y, z); g.add(b); return b; };
+  for (const s of [-1, 1]) add(0x5d4632, 0.34, 4.6, 0.34, s * 2.6, 2.1, 0);
+  add(0x5d4632, 6.4, 0.3, 0.3, 0, 4.4, 0);
+  const leaf = new THREE.Group();
+  for (let i = 0; i < 5; i++) { const b = P.box(2.3, 0.12, 0.05, 0xd8d0bf); b.position.set(1.15, 0.3 + i * 0.25, 0); leaf.add(b); }
+  const brace = P.box(2.45, 0.1, 0.06, 0xd8d0bf); brace.position.set(1.15, 0.8, 0.02); brace.rotation.z = 0.42; leaf.add(brace);
+  leaf.position.set(-2.4, 0, 0); leaf.rotation.y = 1.15; g.add(leaf);
+  mergePlain(g);
+  for (const s of [0, Math.PI]) {
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.72), new THREE.MeshStandardMaterial({ map: signTexture(text, { bg: '#6b4a30', fg: '#f3e7c8', w: 768, h: 120 }), roughness: 0.9 }));
+    board.rotation.y = s; board.position.set(0, 3.8, s ? -0.04 : 0.04); g.add(board);
+  }
+  return g;
+}
+
 function arch(terrain, z, text, color, checker = false) {
   const g = new THREE.Group();
   const w = ROAD_HALF * 2 + 3;
@@ -581,7 +609,8 @@ function setPieces(group, terrain, rnd, props, theme, shadows) {
   for (let z = 90; z < terrain.length - 40; z += 130 + rnd() * 70) {
     side = -side;
     const h = terrain.heading(z), face = h + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
-    const u0 = side * (ROAD_HALF + 4 + rnd() * 2);
+    const farm = !!terrain.farm; // everything stands on the road's side of the fence
+    const u0 = side * (ROAD_HALF + (farm ? 3.2 + rnd() : 4 + rnd() * 2));
     const kind = theme.roadside === 'jungle' ? (rnd() < 0.5 ? 'wreck' : 'stand') : ['borracharia', 'wreck', 'stand', 'borracharia'][Math.floor(rnd() * 4)];
     if (kind === 'borracharia') {
       for (let st = 0; st < 3; st++) {
@@ -599,7 +628,7 @@ function setPieces(group, terrain, rnd, props, theme, shadows) {
       sign.rotation.y = face + Math.PI;
       group.add(sign);
     } else if (kind === 'wreck') {
-      out.wreck.push(at(side * (ROAD_HALF + (terrain.clearings ? 5 + rnd() * 1.5 : 6 + rnd() * 4)), z, face + (rnd() - 0.5) * 0.8));
+      out.wreck.push(at(side * (ROAD_HALF + (terrain.clearings ? 5 + rnd() * 1.5 : farm ? 4.2 : 6 + rnd() * 4)), z, face + (rnd() - 0.5) * 0.8));
     } else {
       out.box.push(at(u0, z, face + Math.PI));
       out.crate.push(at(u0 + side * 1.2, z + 1.2, rnd() * 6.28), at(u0 + side * 1.2, z + 2.1, rnd() * 6.28));

@@ -6,11 +6,10 @@ import { ROAD_HALF, ROCK } from './terrain.js';
 const SLAB = 10;
 
 // three crossed, tapered, slightly bent blades per instance
-function clumpGeometry() {
+function clumpGeometry(blades = 9, segs = 3) {
   const pos = [], uv = [], idx = [];
   // a tuft: many thin, mostly upright blades from a tight base (a few wide fanned blades read as
   // lettuce)
-  const blades = 9;
   for (let b = 0; b < blades; b++) {
     const a = (b / blades) * Math.PI * 2 * 1.618;
     const rr = 0.02 + (b % 4) * 0.012;
@@ -18,9 +17,8 @@ function clumpGeometry() {
     const dx = Math.cos(a + 1.3), dz = Math.sin(a + 1.3);
     const lean = 0.04 + (b % 3) * 0.05, h = 0.6 + ((b * 7) % 5) * 0.12;
     const base = pos.length / 3;
-    const segs = 3;
     for (let i = 0; i <= segs; i++) {
-      const t = i / segs, w = 0.026 * (1 - t * 0.85);
+      const t = i / segs, w = (0.026 * 9 / blades) * (1 - t * 0.85);
       const bend = lean * t * t;
       for (const s of [-1, 1]) {
         pos.push(ox * (1 + t * 2) + dx * w * s + dz * bend, h * t, oz * (1 + t * 2) + dz * w * s - dx * bend);
@@ -43,8 +41,8 @@ function clumpGeometry() {
 const STYLE = {
   city: { base: 0x30501d, tip: 0x9aa853, height: 0.2, density: 0 },
   serra: { base: 0x234a18, tip: 0x7ea045, height: 0.42, density: 1.1 },
-  farm: { base: 0x2c4a1a, tip: 0xa6ad58, height: 0.36, density: 1.2 },
-  town: { base: 0x30501d, tip: 0x9aa853, height: 0.26, density: 0.85 },
+  farm: { base: 0x2c4a1a, tip: 0x889a48, height: 0.36, density: 1.2 },
+  town: { base: 0x30501d, tip: 0x869a48, height: 0.26, density: 0.85 },
   sertao: { base: 0x6b5a2e, tip: 0xd8c27a, height: 0.3, density: 0.45 },
   jungle: { base: 0x1d4a16, tip: 0x6fa03a, height: 0.55, density: 1.1 },
   carnival: { base: 0x2c4a1a, tip: 0x8f9f4c, height: 0.24, density: 0.6 },
@@ -83,7 +81,7 @@ export class Grass {
         .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(0.35, 1.0, vT);');
     };
     mat.customProgramCacheKey = () => 'grass';
-    this.geo = clumpGeometry();
+    this.geo = quality.grass < 1 ? clumpGeometry(7, 2) : clumpGeometry(); // half the triangles on phones
     this.mat = mat;
     this.slabs = [];
     const count = Math.ceil((this.ahead + 20) / SLAB) + 1;

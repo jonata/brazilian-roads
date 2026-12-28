@@ -106,6 +106,8 @@ src/
   fx/ gfx/ audio/      particles, textures and post-processing, synthesized audio
   ui/                  HUD, menus, 3D showroom
 scripts/optimize-assets.mjs   asset pipeline
+scripts/make-facades.py       house fronts and walls, built from the facade photos
+scripts/make-crops.py         crop textures, built from the plant photos
 GAME_DESIGN.md                research, rules, stats, routes and obstacles
 ```
 

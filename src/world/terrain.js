@@ -291,8 +291,9 @@ export class Terrain {
     return sum > 0 ? y + (wy / sum - y) * top : y;
   }
 
+  // Nothing asked to keep off the plots stands on the banks of a pond either.
   padAt(u, z, margin = 0) {
-    return this.pads.find(p => u * p.side > 0 && Math.abs(u) > p.u0 - margin && Math.abs(u) < p.u1 + margin && z > p.z0 - margin && z < p.z1 + margin) || null;
+    return this.pads.find(p => { const m = p.pond && margin >= 1 ? margin + 5 : margin; return u * p.side > 0 && Math.abs(u) > p.u0 - m && Math.abs(u) < p.u1 + m && z > p.z0 - m && z < p.z1 + m; }) || null;
   }
 
   // Road-local coordinates for a world position (u: perpendicular distance from the centerline).

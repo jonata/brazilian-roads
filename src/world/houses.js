@@ -1,6 +1,6 @@
-// Brazilian roadside buildings: a photographed facade (bar, house, borracharia, mercadinho) on a
-// one-storey box, side walls in the same material, a terracotta gable roof with overhangs and,
-// on some, the blue caixa d'água. Each kit is one multi-material mesh, instanced by scatterGLB.
+// Brazilian roadside buildings: a photographed front on a one-storey box, plain plaster at the
+// sides, one of four kinds of roof and what people add (veranda, lean-to, awning, the blue caixa
+// d'água). All of them share four materials, so the track's merge pass draws a street in a few calls.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import facadeBar from './img/facade_bar.webp';
@@ -12,20 +12,73 @@ import sideHouse from './img/side_house.webp';
 import sideBorracharia from './img/side_borracharia.webp';
 import sideMercadinho from './img/side_mercadinho.webp';
 
-export const HOUSE_KITS = ['bar', 'house', 'borracharia', 'mercadinho'];
+import facadeRosa from './img/facade_rosa.webp';
+import facadeAzul from './img/facade_azul.webp';
+import facadeCapela from './img/facade_capela.webp';
+import facadePamonha from './img/facade_pamonha.webp';
+import sideRosa from './img/side_rosa.webp';
+import sideAzul from './img/side_azul.webp';
+import sideCapela from './img/side_capela.webp';
+import sidePamonha from './img/side_pamonha.webp';
+
+// front and side wall of each building (the last four are made by scripts/make-facades.py)
 const IMGS = {
   bar: [facadeBar, sideBar], house: [facadeHouse, sideHouse],
   borracharia: [facadeBorracharia, sideBorracharia], mercadinho: [facadeMercadinho, sideMercadinho],
+  rosa: [facadeRosa, sideRosa], azul: [facadeAzul, sideAzul],
+  capela: [facadeCapela, sideCapela], pamonha: [facadePamonha, sidePamonha],
 };
 
-const loader = new THREE.TextureLoader();
-const tex = (url, repeat = false) => {
-  const t = loader.load(url);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
+// The buildings of a road: a front, the shape of its roof and what has been added to it since.
+// roof: gable (ridge along the road), front (gable towards it), parapet (platibanda: the front
+// hides a low roof), slab (a flat concrete roof with the rebar left up for the next floor).
+export const HOUSE_KITS = [
+  { front: 'house', roof: 'gable', veranda: true },
+  { front: 'bar', roof: 'slab', tank: true, w: 7.4, d: 5.6 },
+  { front: 'rosa', roof: 'parapet', w: 8, d: 6 },
+  { front: 'borracharia', roof: 'gable', w: 8.4, d: 6.5 },
+  { front: 'azul', roof: 'gable', tank: true, shed: true, w: 7.6, d: 6 },
+  { front: 'mercadinho', roof: 'parapet', tank: true, w: 8.4, d: 6.5 },
+  { front: 'capela', roof: 'front', cross: true, w: 6.8, d: 6.5, h: 4 },
+  { front: 'rosa', roof: 'gable', veranda: true, w: 8.4, d: 6 },
+  { front: 'pamonha', roof: 'gable', awning: true, w: 8, d: 5.4 },
+  { front: 'azul', roof: 'slab', w: 7, d: 6, tank: true },
+  { front: 'house', roof: 'front', shed: true, w: 7.4, d: 6.5 },
+  { front: 'bar', roof: 'front', w: 7.6, d: 6.5 },
+];
+const KIT = Object.fromEntries(['house', 'bar', 'rosa', 'borracharia', 'azul', 'mercadinho', 'capela', 'rosa2', 'pamonha', 'azul2', 'house2', 'bar2'].map((k, i) => [k, i]));
+// who lives where, in the order the houses come along the road: a farm road has homes and the odd
+// chapel, a town shops too, the backlands neither awnings nor parapets of the coast's towns
+const STREETS = {
+  farm: ['house', 'azul', 'rosa2', 'capela', 'house2', 'pamonha', 'rosa', 'bar2', 'azul2', 'borracharia'],
+  town: ['mercadinho', 'rosa', 'bar', 'house', 'azul', 'borracharia', 'rosa2', 'pamonha', 'azul2', 'capela', 'house2', 'bar2'],
+  sertao: ['house', 'rosa', 'bar2', 'azul', 'capela', 'rosa2', 'mercadinho', 'house2'],
 };
+export const streetKits = roadside => (STREETS[roadside] || ['house', 'mercadinho', 'rosa', 'azul']).map(k => KIT[k]);
+
+// Every front and side in one texture and one material: all the houses of a stretch of road are a
+// single draw call. 2048 x 2560: four rows of two fronts, two rows of four sides.
+const KINDS = Object.keys(IMGS), AW = 2048, AH = 2560, INSET = 3;
+const frontCell = kind => { const i = KINDS.indexOf(kind); return [(i % 2) * 1024, Math.floor(i / 2) * 512, 1024, 512]; };
+const sideCell = kind => { const i = KINDS.indexOf(kind); return [(i % 4) * 512, 2048 + Math.floor(i / 4) * 256, 512, 256]; };
+// atlas coordinates of the point (u, v) of a cell, v upwards
+const inCell = ([x, y, w, h], u, v) => [(x + INSET + u * (w - INSET * 2)) / AW, 1 - (y + INSET + (1 - v) * (h - INSET * 2)) / AH];
+
+function wallAtlas() {
+  const k = Math.min(1, globalThis.devicePixelRatio > 2 && globalThis.innerHeight < 500 ? 0.5 : 1); // half size on phones
+  const c = document.createElement('canvas'); c.width = AW * k; c.height = AH * k;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#cbbfa6'; ctx.fillRect(0, 0, c.width, c.height);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+  let left = KINDS.length * 2;
+  for (const kind of KINDS) IMGS[kind].forEach((url, side) => {
+    const img = new Image(), [x, y, w, h] = side ? sideCell(kind) : frontCell(kind);
+    img.onload = () => { ctx.drawImage(img, x * k, y * k, w * k, h * k); if (--left % 4 === 0) map.needsUpdate = true; };
+    img.src = url;
+  });
+  return map;
+}
 
 // terracotta "telha colonial" rows, drawn once
 let roofTex = null;
@@ -87,16 +140,20 @@ const OPENINGS = {
   house: [[0.437, 0.295, 0.565, 0.942], [0.16, 0.297, 0.258, 0.625], [0.746, 0.297, 0.842, 0.625]],
   borracharia: [[0.338, 0.34, 0.618, 0.965]],
   mercadinho: [],
+  rosa: [[0.1172, 0.2539, 0.2783, 0.957], [0.4815, 0.305, 0.588, 0.645], [0.7745, 0.305, 0.881, 0.645]],
+  azul: [[0.084, 0.3359, 0.4062, 0.957], [0.4883, 0.2539, 0.6494, 0.957], [0.752, 0.3438, 0.918, 0.7031]],
+  capela: [[0.4023, 0.2773, 0.5977, 0.957]],
+  pamonha: [[0.162, 0.355, 0.283, 0.9414], [0.676, 0.355, 0.797, 0.9414]],
 };
 const RECESS = 0.17, FLOOR = 0.16;
 
 // The front wall as quads: the wall around the openings, the openings pushed back, and their
 // reveals, which stretch the photo's edge pixels over the depth.
-function facadeGeometry(W, H, openings) {
+function facadeGeometry(W, H, openings, cell) {
   const pos = [], uv = [], idx = [];
   const quad = pts => { // four [u, v, z] corners, counter-clockwise seen from the visible side
     const b = pos.length / 3;
-    for (const [u, v, z] of pts) { pos.push((u - 0.5) * W, (1 - v) * H, z); uv.push(u, 1 - v); }
+    for (const [u, v, z] of pts) { pos.push((u - 0.5) * W, (1 - v) * H, z); uv.push(...inCell(cell, u, 1 - v)); }
     idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
   };
   const cuts = (a, b) => [...new Set([0, 1, ...openings.flatMap(o => [o[a], o[b]])])].sort((x, y) => x - y);
@@ -131,87 +188,134 @@ function metricBox(w, h, d, tile = 2) {
 }
 
 const cache = new Map();
-const mats = new Map();
 let shared = null;
-function kitMaterials(kind) {
-  if (!mats.has(kind)) {
-    const [f, s] = IMGS[kind];
-    mats.set(kind, { facade: new THREE.MeshStandardMaterial({ map: tex(f), roughness: 0.92 }), side: new THREE.MeshStandardMaterial({ map: tex(s, true), roughness: 0.95, side: THREE.DoubleSide }) });
-  }
-  return mats.get(kind);
-}
 function sharedMaterials() {
-  return (shared ||= { roof: new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.85, side: THREE.DoubleSide }), tankMat: new THREE.MeshStandardMaterial({ color: 0x1f5fa8, roughness: 0.5 }), plinth: new THREE.MeshStandardMaterial({ map: cementTexture(), roughness: 0.95 }), wood: new THREE.MeshStandardMaterial({ color: 0x4e3524, roughness: 0.85 }) });
+  return (shared ||= {
+    walls: new THREE.MeshStandardMaterial({ map: wallAtlas(), roughness: 0.93, side: THREE.DoubleSide }),
+    roof: new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.85, side: THREE.DoubleSide }),
+    plinth: new THREE.MeshStandardMaterial({ map: cementTexture(), roughness: 0.95 }),
+    paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), // wood, iron, plastic: coloured by vertex
+  });
 }
 
-// A building model: front facade on +z, base at y = 0, centred. `tank` adds the water tank.
-export function houseKit(kind, tank = false) {
-  const key = kind + tank;
+const painted = (geo, hex) => {
+  const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  return geo;
+};
+
+// A building model (an entry of HOUSE_KITS): front on +z, floor at y = 0, centred.
+export function houseKit(i) {
+  const key = 'kit' + i;
   if (cache.has(key)) return cache.get(key);
-  const W = 8, H = W / 2.02, D = 6.5, over = 0.45, pitch = 0.42;
-  // materials are shared between a kit's variants and the roof and tank between all kits, so the
-  // track's merge pass can put every house of a stretch of road in a few draw calls
-  const { facade, side } = kitMaterials(kind), { roof, tankMat, plinth: cement, wood } = sharedMaterials();
-  const shell = new THREE.Group(), g = new THREE.Group(); // g: everything standing on the floor
-  g.position.y = FLOOR; shell.add(g);
-  const put = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
+  const { front, roof: shape, veranda, awning, tank, shed, cross, w: W = 8, d: D = 6.5, h: H = 3.96 } = HOUSE_KITS[i];
+  const M = sharedMaterials(), geos = new Map(), face = frontCell(front), wall = sideCell(front);
+  // everything but the floor stands FLOOR above the ground
+  const put = (m, geo, x = 0, y = 0, z = 0, lift = FLOOR) => {
+    const g = (geo.index ? geo.toNonIndexed() : geo).translate(x, y + lift, z);
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', m === M.paint ? 'color' : 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!geos.has(m)) geos.set(m, []);
+    geos.get(m).push(g);
+  };
+  const box = (hex, w, h, d, x, y, z) => put(M.paint, painted(new THREE.BoxGeometry(w, h, d), hex), x, y, z);
+  // a piece of the side wall `w` metres wide; the picture is 8 m by 4 m
+  const sheet = (geo, u0 = 0) => {
+    const p = geo.attributes.position, uv = new Float32Array(p.count * 2);
+    for (let k = 0; k < p.count; k++) uv.set(inCell(wall, Math.min(1, Math.max(0, (p.getX(k) - u0) / 8)), Math.min(1, Math.max(0, p.getY(k) / 4))), k * 2);
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    return geo;
+  };
+  // tiles laid on a plane w x len, `x, y, z` its centre, sloping by `rx` (and turned by `ry`)
+  const tiles = (w, len, x, y, z, rx, ry = 0) => {
+    const p = new THREE.PlaneGeometry(w, len), uv = p.attributes.uv;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * w / 2, uv.getY(k) * len / 2);
+    put(M.roof, p.rotateX(rx).rotateY(ry), x, y, z);
+  };
+  const gable = (w, h) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-w / 2, 0, 0, w / 2, 0, 0, 0, h, 0], 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2)); g.computeVertexNormals(); return g; };
+  // the gable takes the plaster of the top of the wall, not of its mouldy foot
+  const gableSheet = (w, h) => { const g = gable(w, h), uv = []; for (const [x, y] of [[0, 0], [1, 0], [0.5, 1]]) uv.push(...inCell(wall, 0.05 + x * w / 8.5, 0.72 + y * 0.12)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return g; };
+
   // the plot is level (layout.js housePlots): a cement floor one step up, running out in front as
   // a pavement, with a lower step at the door; it goes on underground so no edge can float
-  const veranda = kind === 'house' && !tank, walk = veranda ? 1.9 : 1.15;
-  put(metricBox(W + 0.5, FLOOR + 0.35, D + 0.25 + walk), cement, 0, -(FLOOR + 0.35) / 2, (walk - 0.25) / 2);
-  put(metricBox(1.7, 0.4, 0.42), cement, 0, -FLOOR / 2 - 0.2, D / 2 + walk + 0.2);
+  const walk = veranda || awning ? 1.9 : 1.15;
+  put(M.plinth, metricBox(W + 0.5, FLOOR + 0.35, D + 0.25 + walk), 0, -(FLOOR + 0.35) / 2, (walk - 0.25) / 2);
+  put(M.plinth, metricBox(1.7, 0.4, 0.42), 0, -FLOOR / 2 - 0.2, D / 2 + walk + 0.2);
+
+  // walls: the photographed front, plain plaster behind and at the sides
+  put(M.walls, facadeGeometry(W, H, OPENINGS[front], face), 0, 0, D / 2);
+  const side = w => sheet(new THREE.PlaneGeometry(w, H).translate(0, H / 2, 0), -w / 2);
+  put(M.walls, side(W).rotateY(Math.PI), 0, 0, -D / 2);
+  for (const s of [-1, 1]) put(M.walls, side(D).rotateY(s * Math.PI / 2), s * W / 2, 0, 0);
+
+  const over = 0.45, pitch = 0.42, T = Math.tan(pitch), WOOD = 0x4e3524;
+  let top = H; // where a water tank stands
+  if (shape === 'gable') {
+    const run = D / 2 + over, slope = run / Math.cos(pitch), hh = (D / 2) * T;
+    for (const s of [-1, 1]) {
+      tiles(W + over * 2, slope, 0, H + hh - run * T / 2, s * run / 2, s > 0 ? -(Math.PI / 2 - pitch) : Math.PI + (Math.PI / 2 - pitch));
+      box(WOOD, W + over * 2, 0.16, 0.05, 0, H - over * T - 0.07, s * (run - 0.03)); // boards closing the eaves
+      put(M.walls, gableSheet(D, hh).rotateY(s * Math.PI / 2), s * W / 2, H, 0);
+    }
+    top = H + hh + 0.3;
+  } else if (shape === 'front') {
+    const run = W / 2 + over, slope = run / Math.cos(pitch), hh = (W / 2) * T;
+    for (const s of [-1, 1]) {
+      tiles(D + over * 2, slope, s * run / 2, H + hh - run * T / 2, 0, -(Math.PI / 2 - pitch), s * Math.PI / 2);
+      put(M.walls, gableSheet(W, hh).rotateY(s > 0 ? 0 : Math.PI), 0, H, s * D / 2);
+      // barge boards along the edge of the roof, front and back
+      const b = painted(new THREE.BoxGeometry(slope, 0.18, 0.06), cross ? 0x2f5f9a : WOOD).rotateZ(-s * pitch);
+      put(M.paint, b.clone(), s * run / 2, H + hh - run * T / 2 - 0.07, D / 2 + over); put(M.paint, b, s * run / 2, H + hh - run * T / 2 - 0.07, -D / 2 - over);
+    }
+    top = H + hh;
+    if (cross) { box(0xe9e4d6, 1.1, 1.5, 0.8, 0, top + 0.55, D / 2 - 0.1); box(0x2f5f9a, 1.35, 0.14, 1.05, 0, top + 1.36, D / 2 - 0.1); box(0x3a3f45, 0.09, 1.1, 0.09, 0, top + 1.95, D / 2 - 0.1); box(0x3a3f45, 0.62, 0.09, 0.09, 0, top + 2.15, D / 2 - 0.1); }
+  } else if (shape === 'parapet') {
+    const cap = { rosa: 0xf0e6d2, mercadinho: 0xe9e2d0 }[front] ?? 0xe9e2d0;
+    const strip = (w, d, x, z) => { box(cap, w, 0.62, d, x, H + 0.31, z); box(0xb9b2a2, w + 0.12, 0.09, d + 0.12, x, H + 0.66, z); };
+    strip(W + 0.06, 0.16, 0, D / 2 - 0.02); strip(0.16, D, -W / 2 + 0.05, 0); strip(0.16, D, W / 2 - 0.05, 0);
+    box(cap, 2.2, 0.42, 0.16, 0, H + 0.85, D / 2 - 0.02); // the raised middle of the parapet
+    tiles(W - 0.2, D + 0.7, 0, H + 0.16, -0.25, -Math.PI / 2 - 0.09);
+    top = H + 0.3;
+  } else {
+    put(M.plinth, metricBox(W + 0.7, 0.2, D + 0.9), 0, H + 0.1, 0.1);
+    for (const x of [-1, 0, 1]) for (const z of [-1, 1]) {
+      box(0x9a948a, 0.24, 0.5, 0.24, x * (W / 2 - 0.2), H + 0.4, z * (D / 2 - 0.2));
+      for (const [a, b] of [[-1, -1], [1, 1], [-1, 1], [1, -1]]) box(0x6b3a22, 0.02, 0.75, 0.02, x * (W / 2 - 0.2) + a * 0.07, H + 0.95, z * (D / 2 - 0.2) + b * 0.07);
+    }
+    top = H + 0.2;
+  }
   if (veranda) {
-    // alpendre: a lean-to of the same tiles on three posts
+    // alpendre: a lean-to of the same tiles on posts
     const run = 1.85, drop = 0.8, len = Math.hypot(run, drop);
-    const p = new THREE.PlaneGeometry(W + 0.5, len), uv = p.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (W + 0.5) / 2, uv.getY(i) * len / 2);
-    put(p, roof, 0, 3.48 - drop / 2, D / 2 + run / 2).rotation.x = -Math.PI / 2 + Math.atan2(drop, run);
-    put(new THREE.BoxGeometry(W + 0.3, 0.14, 0.1), wood, 0, 2.66, D / 2 + 1.7);
-    for (const x of [-W / 2 + 0.15, -W / 6, W / 6, W / 2 - 0.15]) put(new THREE.BoxGeometry(0.13, 2.62, 0.13), wood, x, 1.31, D / 2 + 1.7);
+    tiles(W + 0.5, len, 0, 3.48 - drop / 2, D / 2 + run / 2, -Math.PI / 2 + Math.atan2(drop, run));
+    box(WOOD, W + 0.3, 0.14, 0.1, 0, 2.66, D / 2 + 1.7);
+    for (const x of [-W / 2 + 0.15, -W / 6, W / 6, W / 2 - 0.15]) box(WOOD, 0.13, 2.62, 0.13, x, 1.31, D / 2 + 1.7);
   }
-  // walls: front (photo), back and sides (the side strip, tiled)
-  put(facadeGeometry(W, H, OPENINGS[kind]), facade, 0, 0, D / 2);
-  const sideGeo = (w) => { const p = new THREE.PlaneGeometry(w, H); const uv = p.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * w / 1.6); return p; };
-  const back = new THREE.Mesh(sideGeo(W), side); back.rotation.y = Math.PI; back.position.set(0, H / 2, -D / 2); g.add(back);
-  for (const sx of [-1, 1]) { const m = new THREE.Mesh(sideGeo(D), side); m.rotation.y = sx * Math.PI / 2; m.position.set(sx * W / 2, H / 2, 0); g.add(m); }
-  // gable roof: ridge parallel to the facade, triangular gable ends in the side material
-  const rise = (D / 2 + over) * Math.tan(pitch), slope = (D / 2 + over) / Math.cos(pitch);
-  for (const sz of [-1, 1]) {
-    const p = new THREE.PlaneGeometry(W + over * 2, slope);
-    const uv = p.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (W + over * 2) / 2, uv.getY(i) * slope / 2);
-    const m = new THREE.Mesh(p, roof);
-    m.rotation.x = sz > 0 ? -(Math.PI / 2 - pitch) : Math.PI + (Math.PI / 2 - pitch);
-    m.position.set(0, H + (D / 2) * Math.tan(pitch) - rise / 2, sz * (D / 2 + over) / 2);
-    g.add(m);
+  if (awning) {
+    // a striped canvas over the counter
+    const n = 12, sw = W / n;
+    for (let k = 0; k < n; k++) {
+      put(M.paint, painted(new THREE.PlaneGeometry(sw, 1.75).rotateX(-Math.PI / 2 + 0.36), k % 2 ? 0xf3efe4 : 0x2f7a43), -W / 2 + (k + 0.5) * sw, 2.62, D / 2 + 0.82);
+      box(k % 2 ? 0xf3efe4 : 0x2f7a43, sw, 0.22, 0.02, -W / 2 + (k + 0.5) * sw, 2.2, D / 2 + 1.64);
+    }
+    for (const x of [-W / 2 + 0.1, W / 2 - 0.1]) box(0x8b9092, 0.06, 2.3, 0.06, x, 1.15, D / 2 + 1.6);
   }
-  // boards closing the eaves: the roof has an edge, not a paper-thin rim
-  for (const sz of [-1, 1]) put(new THREE.BoxGeometry(W + over * 2, 0.16, 0.05), wood, 0, H - over * Math.tan(pitch) - 0.07, sz * (D / 2 + over - 0.03));
-  const gable = new THREE.BufferGeometry();
-  const hh = (D / 2) * Math.tan(pitch);
-  gable.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -D / 2, 0, 0, D / 2, 0, hh, 0], 3));
-  gable.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, D / 1.6, 0, D / 3.2, hh / H], 2));
-  gable.computeVertexNormals();
-  for (const sx of [-1, 1]) { const m = new THREE.Mesh(gable, side); m.position.set(sx * W / 2, H, 0); if (sx < 0) m.scale.x = -1; g.add(m); }
+  if (shed) {
+    // a lean-to of corrugated sheet at the side, for the car that no longer runs; within the plot
+    const w = 2.4, x = -(W / 2 + w / 2);
+    put(M.paint, painted(new THREE.PlaneGeometry(w + 0.2, D - 0.6).rotateX(-Math.PI / 2).rotateZ(0.16), 0x9aa0a2), x, 2.72, 0);
+    for (const z of [-1, 1]) box(WOOD, 0.12, 2.6, 0.12, x - w / 2 + 0.1, 1.24, z * (D / 2 - 0.5));
+    for (let k = 0; k < 5; k++) box([0x7a5a3a, 0x6a4a30, 0x86643f][k % 3], 0.5, 0.42, 0.9, x + 0.5, 0.05 + Math.floor(k / 3) * 0.42, -1.6 + (k % 3) * 1.0);
+  }
   if (tank) {
-    const t = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.55, 0.9, 14), tankMat);
-    t.position.set(W * 0.25, H + hh + 0.3, -D * 0.15);
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.68, 0.12, 14), t.material); lid.position.y = 0.5; t.add(lid);
-    g.add(t);
+    const TX = W * 0.25, TZ = -D * 0.15, BLUE = 0x1f5fa8;
+    put(M.paint, painted(new THREE.CylinderGeometry(0.65, 0.55, 0.9, 14), BLUE), TX, top + 0.45, TZ);
+    put(M.paint, painted(new THREE.CylinderGeometry(0.7, 0.68, 0.12, 14), BLUE), TX, top + 0.95, TZ);
+    if (shape === 'gable') box(0x9a948a, 1.1, 1, 1.1, TX, top - 0.45, TZ); // its brick stand comes up through the tiles
   }
-  // one mesh per material: facade, walls (sides, back, gables), roof, cement, wood, tank
-  shell.updateMatrixWorld(true);
-  const byMat = new Map();
-  shell.traverse(o => {
-    if (!o.isMesh) return;
-    const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld);
-    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
-    if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
-    if (!byMat.has(o.material)) byMat.set(o.material, []);
-    byMat.get(o.material).push(geo);
-  });
   const out = new THREE.Group();
-  for (const [mat, geos] of byMat) {
-    const m = new THREE.Mesh(mergeGeometries(geos), mat);
+  for (const [mat, list] of geos) {
+    const m = new THREE.Mesh(mergeGeometries(list), mat);
     m.castShadow = true; m.receiveShadow = true;
     out.add(m);
   }

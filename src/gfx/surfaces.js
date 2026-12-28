@@ -127,9 +127,10 @@ export const surfaceUniforms = { uWet: { value: 0 }, tPuddle: { value: null } };
 // `detail` multiplies a photo albedo in world space (tile `detailScale` metres) onto the
 // asphalt strip of the road texture (u between 1/14 and 13/14), normalised by its mean colour.
 // `grey` keeps only the albedo's luminance (the material colour sets the hue).
+// `detile` lays the albedo down a second time, larger and turned, in patches: no visible repeat.
 // `surf` (a texture) enables unpaved stretches: the geometry's `surf` attribute (x dirt, y mud,
 // 0..1, z wheel tracks) swaps the asphalt and its markings for photo earth, dry or dark and wet.
-export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08, detail = null, detailScale = 2.4, surf = null, grey = false } = {}) {
+export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08, detail = null, detailScale = 2.4, surf = null, grey = false, detile = false } = {}) {
   surfaceUniforms.tPuddle.value ||= puddleMask();
   material.onBeforeCompile = sh => {
     sh.uniforms.uWet = surfaceUniforms.uWet;
@@ -144,6 +145,11 @@ export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08,
       .replace('#include <project_vertex>', `#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;${surf ? '\nvSurf = surf;' : ''}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nuniform float uWet;\nuniform sampler2D tPuddle;\nfloat gPuddle;${detail ? '\nuniform sampler2D tDetail;\nuniform vec3 uDetailAvg;' : ''}${surf ? '\nuniform sampler2D tSurf; varying vec3 vSurf;' : ''}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        ${detile ? `{
+          vec3 again = texture2D(map, mat2(0.8, -0.6, 0.6, 0.8) * vWPos.xz / 15.0).rgb;
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * again, 0.25 + 0.6 * smoothstep(0.38, 0.62, texture2D(tPuddle, vWPos.xz / 47.0).r));
+        }` : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         ${grey ? `{
           // a scan in the wrong hue (red earth for white sand): keep its light and shade only,
@@ -178,6 +184,6 @@ export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08,
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45, gPuddle);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, max(gPuddle, uWet * 0.5)));');
   };
-  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss + !!detail + detailScale + !!surf + grey;
+  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss + !!detail + detailScale + !!surf + grey + detile;
   return material;
 }

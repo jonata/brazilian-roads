@@ -1,6 +1,7 @@
 // Turns a route's obstacle mix into concrete placements and carves the terrain features.
 import { LANE_OFFSET, ROAD_HALF } from './terrain.js';
 import { terrainColumns } from './groundPhysics.js';
+import { planFarmland } from './farmland.js';
 
 const POTHOLES = {
   pothole_s: { r: [0.5, 0.75], depth: 0.13 },
@@ -53,6 +54,7 @@ export function planLayout(terrain, route, rnd) {
   terrain.decals = terrain.decals.filter(d => !['patch', 'alligator', 'tear'].includes(d.kind) || !(earth(d.z) || earth(d.z - d.l) || earth(d.z + d.l)));
   terrain.decals = terrain.decals.filter(d => d.kind !== 'patch' || !holes.some(f => Math.hypot(f.u - d.u, f.z - d.z) < f.r * 1.3 + Math.hypot(d.w, d.l) / 2));
   housePlots(terrain, route, rnd);
+  planFarmland(terrain, rnd());
   // roadside life that doesn't block: extra sellers/ETs at the shoulders
   return spawns;
 }
