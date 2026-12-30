@@ -63,7 +63,15 @@ export async function loadVehicleGLB(id, renderer, lod = false) {
   c.userData.tint = entry.tint || null;
   c.userData.paint = entry.paint || null;
   c.userData.wheels = entry.wheels !== false;
+  c.userData.shift = entry.shift || 0;
   return c;
+}
+
+// The seated drivers (scripts/make-drivers.mjs), shared: CarModel.seatDriver copies the one it needs.
+export async function loadDrivers(renderer) {
+  const file = BASE + 'assets/characters/drivers.glb';
+  if (!cache.has(file)) cache.set(file, getLoader(renderer).loadAsync(file).then(g => g.scene).catch(() => null));
+  return cache.get(file);
 }
 
 // Scenery props by manifest name (e.g. 'palm', 'ph_old_tyre'), loaded once per race: a map of

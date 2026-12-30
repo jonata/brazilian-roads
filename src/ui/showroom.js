@@ -1,7 +1,7 @@
 // 3D turntable behind the menus: shows the selected vehicle on a rotating platform.
 import * as THREE from 'three';
 import { CarModel } from '../vehicle/carModel.js';
-import { loadVehicleGLB } from '../assets.js';
+import { loadVehicleGLB, loadDrivers } from '../assets.js';
 import { roadTexture } from '../gfx/textures.js';
 import { photoSet } from '../gfx/surfaces.js';
 import keyart from './img/keyart.webp';
@@ -65,9 +65,9 @@ export class Showroom {
     const token = ++this.token;
     if (this.model) { this.platform.remove(this.model.root); this.model = null; }
     const m = new CarModel(def, { driver: def.kind === 'moto', rand: () => 0.4 });
-    const glb = await loadVehicleGLB(def.id, this.renderer);
+    const [glb, drivers] = await Promise.all([loadVehicleGLB(def.id, this.renderer), loadDrivers(this.renderer)]);
     if (token !== this.token) return;
-    if (glb) m.useGLB(glb);
+    if (glb) { m.useGLB(glb); m.seatDriver(drivers); }
     const d = m.d;
     m.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
     const y = d.radius + 0.3 - 0.06 - (-d.hgt / 2 + (d.radius + 0.22 - (0.07 + def.clearance * 0.026)));

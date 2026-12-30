@@ -1,5 +1,8 @@
 // Vehicle visuals: procedural stylized models per shape (or a cleaned GLB), plus damage visuals.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { wheelGeometry } from './wheelGeometry.js';
 import { box, cyl, sphere, mat, ladderRack } from '../world/props.js';
 import { vehicleDims, groundClearance } from './carPhysics.js';
 import { createCharacter } from '../world/characters.js';
@@ -101,42 +104,80 @@ function cabinMaterials(color, { tint = 0x0a0e12, pillars = 1 } = {}) {
   return [side, side, roof, roof, front, rear];
 }
 
-const rubber = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.92, metalness: 0 });
+const wheelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.1 });
 
-function wheel(radius, width, rim = 0xbfc3c7) {
-  const g = new THREE.Group();
-  // tyre with rounded shoulders: a lathe profile instead of a plain cylinder
-  const pts = [];
-  for (let i = 0; i <= 10; i++) {
-    const a = -Math.PI / 2 + (i / 10) * Math.PI;
-    pts.push(new THREE.Vector2(radius * 0.56 + (radius * 0.44) * (0.7 + 0.3 * Math.cos(a)), (width / 2) * Math.sin(a)));
+// Hubcap: a shallow dome whose texture is drawn unrolled (across: around the wheel, up: from the
+// rim to the centre), a ring of slots between two raised bands.
+let capMat = null;
+const capGeos = new Map();
+function hubcapMaterial() {
+  if (capMat) return capMat;
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 128;
+  const g = c.getContext('2d'), slots = 12, w = c.width / slots;
+  const shade = g.createLinearGradient(0, 0, 0, 128);
+  [[0, '#8e9297'], [0.1, '#c9ccd0'], [0.2, '#a9adb2'], [0.7, '#b9bcc0'], [0.74, '#74787d'], [0.8, '#c4c7ca'], [1, '#aeb1b5']].forEach(([k, v]) => shade.addColorStop(k, v));
+  g.fillStyle = shade; g.fillRect(0, 0, c.width, 128);
+  for (let i = 0; i < slots; i++) {
+    const x = (i + 0.5) * w;
+    g.fillStyle = '#e3e5e7'; g.beginPath(); g.roundRect(x - 27, 29, 54, 46, 12); g.fill();
+    g.fillStyle = '#17181a'; g.beginPath(); g.roundRect(x - 24, 32, 48, 42, 11); g.fill();
   }
-  // outer face first: the lathe winds its faces from the point order, and the other way round
-  // turns the tyre inside out (back faces culled: only a thin rim of the inside showed)
-  const tg = new THREE.LatheGeometry(pts.reverse(), 24);
-  tg.rotateZ(Math.PI / 2);
-  const tire = new THREE.Mesh(tg, rubber);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = THREE.RepeatWrapping; map.anisotropy = 4;
+  return (capMat = new THREE.MeshStandardMaterial({ map, roughness: 0.38, metalness: 0.35, side: THREE.DoubleSide }));
+}
+function hubcapGeometry(radius, width) {
+  const key = `cap${radius}|${width}`;
+  if (capGeos.has(key)) return capGeos.get(key);
+  const face = s => new THREE.LatheGeometry([[0.61, 0.9], [0.57, 0.98], [0.3, 1.02], [0.17, 1.04], [0.15, 1.12], [0.001, 1.14]].map(([r, x]) => new THREE.Vector2(r * radius, s * x * width / 2)), 28);
+  const g = mergeGeometries([face(1), face(-1)]);
+  capGeos.set(key, g);
+  return g;
+}
+
+function wheel(radius, width) {
+  const g = new THREE.Group();
+  const tire = new THREE.Mesh(wheelGeometry(radius, width), wheelMat);
   tire.castShadow = true;
   g.add(tire);
-  // a steel rim sunk inside the sidewall, with a dark well around it: reads as a wheel, not a disc
-  const well = cyl(radius * 0.6, radius * 0.6, width * 0.82, 0x1c1c1c, 18, { roughness: 0.8, flatShading: false });
-  well.rotation.z = Math.PI / 2;
-  g.add(well);
-  const hub = cyl(radius * 0.5, radius * 0.5, width * 0.7, rim, 18, { metalness: 0.35, roughness: 0.45, flatShading: false });
+  const hub = new THREE.Mesh(hubcapGeometry(radius, width), hubcapMaterial());
   hub.rotation.z = Math.PI / 2;
   g.add(hub);
-  // spokes so rotation reads on screen
-  for (let i = 0; i < 5; i++) {
-    const s = box(width * 0.74, radius * 0.92, 0.05, rim, { metalness: 0.35, roughness: 0.45 });
-    s.rotation.x = (i / 5) * Math.PI;
-    g.add(s);
-  }
-  const cap = cyl(radius * 0.16, radius * 0.16, width + 0.02, 0x2a2a2a, 10, { metalness: 0.6, roughness: 0.4 });
-  cap.rotation.z = Math.PI / 2;
-  g.add(cap);
   g.userData.tire = tire;
   g.userData.hubcap = hub;
   return g;
+}
+
+// A cloth seat with its headrest, for models that ship with an empty cab (hips at the origin).
+let seatGeo = null;
+const seatMat = new THREE.MeshStandardMaterial({ color: 0x2b2a2c, roughness: 0.95 });
+function seatGeometry() {
+  if (seatGeo) return seatGeo;
+  const slab = (w, h, d, y, z, tilt) => new RoundedBoxGeometry(w, h, d, 2, 0.05).rotateX(tilt).translate(0, y, z);
+  return (seatGeo = mergeGeometries([slab(0.48, 0.14, 0.5, -0.16, 0.06, 0), slab(0.46, 0.62, 0.12, 0.2, -0.22, -0.16), slab(0.26, 0.16, 0.09, 0.6, -0.3, -0.16)]));
+}
+
+// Number plates: the old grey ones (ABC-1234) and the Mercosul pattern (ABC1D23) with its blue band.
+const plateMats = new Map();
+function plateMaterial(text) {
+  if (plateMats.has(text)) return plateMats.get(text);
+  const c = document.createElement('canvas'), g = c.getContext('2d'), old = text.includes('-');
+  c.width = 384; c.height = 125;
+  g.fillStyle = '#191a1c'; g.fillRect(0, 0, 384, 125);
+  g.fillStyle = old ? '#b4b6b6' : '#eef0f0'; g.fillRect(4, 4, 376, 117);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = old ? '#26282a' : '#163a8c';
+  if (!old) g.fillRect(4, 4, 376, 27);
+  if (!old) g.fillStyle = '#ffffff';
+  g.font = 'bold 20px Arial, sans-serif'; g.fillText(old ? 'BR - BURACOS' : 'BRASIL', 192, old ? 21 : 18);
+  g.fillStyle = '#101113'; g.font = '92px "Bebas Neue", Impact, sans-serif';
+  g.fillText(text.split('').join('\u200a'), 192, 80, 350);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  const m = new THREE.MeshStandardMaterial({ map, roughness: 0.5, metalness: 0.1 });
+  plateMats.set(text, m);
+  return m;
 }
 
 let shadowTex;
@@ -159,7 +200,7 @@ function contactShadow(w, l) {
 // Lamp glow for imported models: a radial gradient card drawn additively; brightness above 1
 // spills into bloom.
 // material names of lamp glass in the downloaded models
-const LAMP_MAT = /headlight|head_light|brakelight|rear_light|taillight|farol|lanterna|refletor|vermelh|^lights?$/i;
+const LAMP_MAT = /headlight|head_light|brakelight|rear_light|taillight|farol|lanterna|refletor|vermelh|^lens|^lights?$/i;
 const GLOW_GEO = new THREE.PlaneGeometry(0.5, 0.3);
 let glowTex = null;
 function glowTexture() {
@@ -375,7 +416,7 @@ export class CarModel {
     // filled by Vehicle each frame from the physics wheel state
     for (let i = 0; i < 4; i++) {
       const isMoto = this.def.kind === 'moto';
-      const w = wheel(d.radius, d.wheelW, this.def.lowered ? 0x222222 : 0x9a9fa6);
+      const w = wheel(d.radius, d.wheelW);
       if (isMoto && (i === 1 || i === 3)) w.visible = false;
       if (isMoto) w.userData.moto = true;
       this.root.add(w);
@@ -406,7 +447,11 @@ export class CarModel {
       // a material flagged blended but fully opaque (a whole scooter, say) is a solid cut-out
       if (m.transparent && m.opacity >= 0.95 && !/glass|vidro|window|windshield|janela/i.test(m.name)) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; }
       if (m.transparent || m.opacity < 1 || /glass|vidro|window|windshield|janela/i.test(m.name)) {
-        m.transparent = true; m.opacity = Math.min(m.opacity, 0.62); m.depthWrite = false;
+        m.transparent = true; m.depthWrite = false;
+        // coloured lamp glass keeps the colour the pipeline gave it
+        if (/^lens/i.test(m.name)) { m.roughness = 0.08; m.envMapIntensity = 1.3; return; }
+        // light enough to see who is driving, dark enough to read as a window from outside
+        m.opacity = THREE.MathUtils.clamp(m.opacity, 0.32, 0.46);
         m.roughness = 0.04; m.metalness = 0.25; m.envMapIntensity = 1.6;
         if (m.color) m.color.multiplyScalar(0.55).lerp(new THREE.Color(0x1a242a), 0.4);
         return;
@@ -453,6 +498,7 @@ export class CarModel {
     const h = bb2.max.y - bb2.min.y;
     scene.position.sub(c);
     scene.position.y += ground + h / 2;
+    scene.position.z += scene.userData.shift || 0;
     // a model without wheels rides on ours: lift it so the tyres show under the arches
     if (scene.userData.wheels === false) scene.position.y += this.d.radius * 0.25;
     // hide the whole procedural body, car drivers included (models differ in seat height); the Uno's
@@ -471,6 +517,7 @@ export class CarModel {
     if (rider) this.fitRider(scene, this.def.grip);
     this.setupDents(scene);
     this.fitCameras(scene);
+    if (this.def.plate) this.fitPlates(scene, ground);
     // imported cars bring their own wheels, named or not (the pipeline merges unnamed parts per
     // material), so the procedural ones would show as a second, offset set
     if (scene.userData.wheels !== false) this.wheels.forEach(w => (w.visible = false));
@@ -641,6 +688,59 @@ export class CarModel {
     };
     for (const l of this.lights.front) fit(l, true);
     for (const l of this.lights.rear) fit(l, false);
+  }
+
+  // Number plates, front and back: a grid of rays at the given height feels the bodywork, the plate
+  // leans with it and rests on its highest point, so no bumper pokes through.
+  fitPlates(scene, ground) {
+    const [text, ...heights] = this.def.plate, ray = new THREE.Raycaster(), geos = [];
+    this.root.updateMatrixWorld(true);
+    const toBody = this.body.matrixWorld.clone().invert(), W = 0.4, H = 0.13;
+    heights.forEach((h, i) => {
+      const dir = i ? -1 : 1, y0 = ground + h, rows = [];
+      for (const dy of [-0.06, -0.02, 0.02, 0.06]) for (const x of [-0.18, -0.09, 0.01, 0.09, 0.18]) {
+        ray.set(this.body.localToWorld(new THREE.Vector3(x, y0 + dy, -dir * this.d.len)), new THREE.Vector3(0, 0, dir).transformDirection(this.body.matrixWorld));
+        const hit = ray.intersectObject(scene, true).find(o => o.object.visible && !o.object.material.transparent);
+        if (hit) rows.push([dy, hit.point.applyMatrix4(toBody).z * dir]);
+      }
+      if (rows.length < 8) return;
+      // holes (grilles) do not count: only what is within 4 cm of the outermost point
+      const out = Math.min(...rows.map(r => r[1])), near = rows.filter(r => r[1] < out + 0.04);
+      const my = near.reduce((n, r) => n + r[0], 0) / near.length, mz = near.reduce((n, r) => n + r[1], 0) / near.length;
+      const vy = near.reduce((n, r) => n + (r[0] - my) ** 2, 0);
+      const slope = vy > 0.004 ? THREE.MathUtils.clamp(near.reduce((n, r) => n + (r[0] - my) * (r[1] - mz), 0) / vy, -0.5, 0.5) : 0;
+      const z = Math.min(...near.map(r => r[1] - slope * r[0])) - 0.008;
+      const g = new THREE.PlaneGeometry(W, H);
+      if (dir > 0) g.rotateY(Math.PI);
+      geos.push(g.rotateX(Math.atan(slope) * dir).translate(0, y0, z * dir));
+    });
+    if (!geos.length) return;
+    this.plates = new THREE.Mesh(mergeGeometries(geos), plateMaterial(text));
+    this.body.add(this.plates);
+  }
+
+  // Sit someone in an imported car: hips at the model's front seat, the head (hat included) just
+  // under the roof a ray finds above it. `library` is the scene from loadDrivers().
+  seatDriver(library, name = 'player') {
+    const { seat, seats } = this.def;
+    const src = library?.getObjectByName(name), headSrc = library?.getObjectByName(name + '_head');
+    if (!this.glb || !seat || !src || !headSrc) return;
+    this.root.updateMatrixWorld(true);
+    const [x, z] = seat, ray = new THREE.Raycaster(this.body.localToWorld(new THREE.Vector3(x, 5, z)), new THREE.Vector3(0, -1, 0));
+    const model = this.body.children.find(o => o.userData.wheels !== undefined);
+    const roof = ray.intersectObject(model, true).find(h => h.object.visible);
+    if (!roof) return;
+    const top = roof.point.applyMatrix4(this.body.matrixWorld.clone().invert()).y - 0.08;
+    const who = new THREE.Group(), body = src.clone(), head = new THREE.Group(), face = headSrc.clone(), at = new THREE.Vector3(...headSrc.userData.at);
+    head.position.copy(at); face.position.sub(at); head.add(face); // turns about the neck
+    who.add(body, head);
+    const tall = new THREE.Box3().setFromObject(who).max.y, k = THREE.MathUtils.clamp((top + this.d.hgt / 2 - 0.05) / tall, 0.86, 0.96);
+    who.scale.setScalar(k);
+    who.position.set(x, top - tall * k, z);
+    if (seats) for (const sx of [0, -2 * x]) { const s = new THREE.Mesh(seatGeometry(), seatMat); s.position.x = sx / k; who.add(s); }
+    who.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
+    this.body.add(who);
+    this.driver = { root: who, head };
   }
 
   // Imported models show wear as damage rises: paint dulls, dirt and dust settle, gloss goes.

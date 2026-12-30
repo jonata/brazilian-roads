@@ -20,7 +20,7 @@ import { NightLights } from '../world/lights.js';
 import { Grass } from '../world/grass.js';
 import { updateLods } from '../gfx/bake.js';
 import { getVehicle, AI_DRIVERS } from '../data/vehicles.js';
-import { loadVehicleGLB, loadProps, loadAnimals } from '../assets.js';
+import { loadVehicleGLB, loadDrivers, loadProps, loadAnimals } from '../assets.js';
 import * as P from '../world/props.js';
 
 // imported scenery the track and obstacles use when the manifest has it
@@ -97,18 +97,19 @@ export class Race {
     for (let i = 0; i <= ais.length; i++) slots.push({ z: 8 + Math.floor(i / 2) * 9, u: i % 2 ? LANE_OFFSET : -LANE_OFFSET });
     slots.reverse();
     this.vehicles = [];
+    const drivers = await loadDrivers(this.app.renderer);
     const mk = async (d, opts, slot) => {
       const x = terrain.xAt(slot.u, slot.z);
       // the simplified copy on Low, and for the AI cars on Medium (the player's car stays detailed)
       const glb = await loadVehicleGLB(d.id, this.app.renderer, this.quality.name === 'low' || (this.quality.name === 'medium' && !opts.isPlayer));
-      const v = new Vehicle(this, d, { ...opts, glb, pos: { x, y: terrain.height(x, slot.z), z: slot.z }, heading: terrain.heading(slot.z) });
+      const v = new Vehicle(this, d, { ...opts, glb, drivers, pos: { x, y: terrain.height(x, slot.z), z: slot.z }, heading: terrain.heading(slot.z) });
       this.vehicles.push(v);
       return v;
     };
     this.player = await mk(def, { isPlayer: true, name: this.lang === 'en' ? 'You' : 'Você' }, slots[slots.length - 1]);
     for (let i = 0; i < ais.length; i++) {
       const a = ais[i];
-      await mk(getVehicle(a.vehicle), { name: a.name, ai: new AIDriver(a, rnd) }, slots[i]);
+      await mk(getVehicle(a.vehicle), { name: a.name, ai: new AIDriver(a, rnd), look: a.look }, slots[i]);
     }
     if (this.quality.grass) this.grass = new Grass(scene, terrain, this.route, this.quality);
     if (this.env.night) {

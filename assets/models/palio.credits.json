@@ -10,5 +10,19 @@
     1,
     0
   ],
-  "wheels": false
+  "wheels": false,
+  "finish": [
+    {
+      "match": "^(g10m3|g8m3|g7m2|g6m3|g11m2\\.001|g3m0)$",
+      "name": "glass",
+      "color": [
+        0.03,
+        0.035,
+        0.04
+      ],
+      "alpha": 0.5,
+      "rough": 0.05
+    }
+  ],
+  "shift": 0.12
 }

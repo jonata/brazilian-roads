@@ -16,11 +16,17 @@
 //                        box, to drop a showroom shipped with the car), "fold" ({ box, pivot, angle }:
 //                        turn the vertices in box about the x axis through pivot, to shut a lid
 //                        the model ships open), "wheels": false (the model has none: the game keeps
-//                        its own), "rotate" ([x, y, z] degrees for a model exported lying down) and
+//                        its own), "shift" (metres forward: its arches over the game's wheels), "rotate" ([x, y, z] degrees for a model exported lying down) and
 //                        "dropBelow" (cut the triangles in this bottom fraction of the height: a
 //                        display plinth shipped under an animal), "dropBox" (same shape as keepBox:
 //                        cut the triangles centred in it) and "recolor" ([{ from, to }], linear RGB:
-//                        change the base colour of a material)
+//                        change the base colour of a material), and "finish": material fixes, in order,
+//                        [{ match, box, name, color, alpha, rough, metal, both, drop }]. `match` is a regular
+//                        expression on the material's name; `box` (as keepBox) limits the fix to the
+//                        triangles centred in it, which get their own copy of the material; the rest is
+//                        what changes (linear RGB, alpha below 1 blends, both: true shows parts
+//                        modelled inside out) or "drop": true to cut them.
+//                        Materials named "lens..." stay coloured glass in the game (lamp lenses).
 //
 // `npm run assets -- zebu gol` rebuilds only the models whose file name contains one of the words
 // and leaves the manifest as it is.
@@ -32,7 +38,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { NodeIO, getBounds, PropertyType } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, weld, resample, meshopt, simplify, textureCompress, center, quantize, flatten, join, cloneDocument } from '@gltf-transform/functions';
+import { dedup, prune, weld, resample, meshopt, simplify, textureCompress, center, quantize, join, cloneDocument, transformMesh, compactPrimitive } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -97,7 +103,71 @@ const mergeParts = () => [doc => {
     }
     n.setName(''); n.getMesh()?.setName('');
   }
-}, dedup({ propertyTypes: [PropertyType.MATERIAL, PropertyType.TEXTURE] }), flatten(), join({ keepNamed: true })];
+  bakeTransforms(doc);
+}, dedup({ propertyTypes: [PropertyType.MATERIAL, PropertyType.TEXTURE] }), join({ keepNamed: true })];
+
+// Write every part's place into its vertices. A part turned inside a stretched parent has a skewed
+// matrix no translation/rotation/scale can hold: flattening the nodes instead dropped the skew and
+// left the Uno's body 2 degrees askew on its wheels.
+function bakeTransforms(doc) {
+  const world = doc.getRoot().listNodes().filter(n => n.getMesh() && !n.getSkin()).map(n => [n, n.getWorldMatrix()]);
+  for (const [n, m] of world) {
+    // vertex data shared between parts would be moved once per part
+    for (const p of n.getMesh().listPrimitives()) for (const sem of ['POSITION', 'NORMAL', 'TANGENT']) {
+      const a = p.getAttribute(sem);
+      if (a && a.listParents().filter(q => q.propertyType === 'Primitive').length > 1) p.setAttribute(sem, a.clone());
+    }
+    transformMesh(n.getMesh(), m);
+  }
+  const scene = doc.getRoot().getDefaultScene() || doc.getRoot().listScenes()[0];
+  for (const [n] of world) {
+    n.getParentNode()?.removeChild(n);
+    scene.addChild(n);
+    n.setTranslation([0, 0, 0]).setRotation([0, 0, 0, 1]).setScale([1, 1, 1]);
+  }
+}
+
+// Sidecar "finish": see the header.
+const finish = list => doc => {
+  const root = doc.getRoot();
+  for (const f of list) {
+    const re = new RegExp(f.match), made = new Map();
+    const change = m => {
+      const c = m.getBaseColorFactor(), a = f.alpha ?? c[3];
+      m.setBaseColorFactor([...(f.color || c.slice(0, 3)), a]);
+      if (f.alpha !== undefined) m.setAlphaMode(a < 1 ? 'BLEND' : 'OPAQUE');
+      if (f.rough !== undefined) m.setRoughnessFactor(f.rough);
+      if (f.metal !== undefined) m.setMetallicFactor(f.metal);
+      if (f.both) m.setDoubleSided(true);
+      if (f.name) m.setName(f.name);
+      return m;
+    };
+    if (!f.box && !f.drop) { root.listMaterials().filter(m => re.test(m.getName())).forEach(change); continue; }
+    for (const n of root.listNodes()) {
+      const mesh = n.getMesh();
+      if (!mesh) continue;
+      const W = n.getWorldMatrix(), v = [0, 0, 0];
+      for (const prim of mesh.listPrimitives()) {
+        const mat = prim.getMaterial();
+        if (!mat || !re.test(mat.getName())) continue;
+        if (!f.box) { prim.dispose(); continue; }
+        const pos = prim.getAttribute('POSITION'), a = prim.getIndices()?.getArray() || Uint32Array.from({ length: pos.getCount() }, (_, i) => i), inside = [], outside = [];
+        for (let i = 0; i < a.length; i += 3) {
+          const c = [0, 0, 0];
+          for (let k = 0; k < 3; k++) { pos.getElement(a[i + k], v); for (let j = 0; j < 3; j++) c[j] += (W[j] * v[0] + W[4 + j] * v[1] + W[8 + j] * v[2] + W[12 + j]) / 3; }
+          (c.every((x, j) => x >= f.box[j] && x <= f.box[j + 3]) ? inside : outside).push(a[i], a[i + 1], a[i + 2]);
+        }
+        if (!inside.length) continue;
+        const index = list => doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(list)).setBuffer(root.listBuffers()[0]);
+        if (!f.drop) {
+          if (!made.has(mat)) made.set(mat, change(mat.clone()));
+          mesh.addPrimitive(prim.clone().setIndices(index(inside)).setMaterial(made.get(mat)));
+        }
+        if (outside.length) prim.setIndices(index(outside)); else prim.dispose();
+      }
+    }
+  }
+};
 
 // Some downloads ship their showroom (a 30 m floor, backdrops, lamps) with the car: the
 // sidecar's "keepBox" [minX, minY, minZ, maxX, maxY, maxZ] (model units) keeps only the parts
@@ -212,7 +282,7 @@ const recolour = list => doc => {
 const palette = (paint, keepFinish = false) => doc => {
   const root = doc.getRoot();
   const near = c => paint && (c[0] - paint[0]) ** 2 + (c[1] - paint[1]) ** 2 + (c[2] - paint[2]) ** 2 < 0.02;
-  const plain = m => m && !m.getBaseColorTexture() && !m.getEmissiveTexture() && m.getAlphaMode() === 'OPAQUE' && m.getBaseColorFactor()[3] >= 1 && !/glass|vidro|window|light|lamp|farol/i.test(m.getName()) && !near(m.getBaseColorFactor());
+  const plain = m => m && !m.getBaseColorTexture() && !m.getEmissiveTexture() && m.getAlphaMode() === 'OPAQUE' && m.getBaseColorFactor()[3] >= 1 && !/glass|vidro|window|light|lamp|farol|lens/i.test(m.getName()) && !near(m.getBaseColorFactor());
   const pools = new Map();
   for (const mesh of root.listMeshes()) for (const prim of mesh.listPrimitives()) {
     const m = prim.getMaterial();
@@ -221,6 +291,7 @@ const palette = (paint, keepFinish = false) => doc => {
     const key = keepFinish ? `${metal}|${rough}` : 'all';
     if (!pools.has(key)) pools.set(key, keepFinish ? doc.createMaterial('palette').setRoughnessFactor(rough).setMetallicFactor(metal) : doc.createMaterial('palette').setRoughnessFactor(0.6).setMetallicFactor(0.15));
     const shared = pools.get(key);
+    if (m.getDoubleSided()) shared.setDoubleSided(true); // panels wound the wrong way would vanish
     const [r, g, b] = m.getBaseColorFactor(), n = prim.getAttribute('POSITION').getCount();
     // colours already baked (a second pass, for the distance copy) are kept and tinted
     const prev = prim.getAttribute('COLOR_0'), v = [1, 1, 1];
@@ -237,12 +308,54 @@ const palette = (paint, keepFinish = false) => doc => {
 
 const triangles = doc => doc.getRoot().listMeshes().reduce((n, m) => n + m.listPrimitives().reduce((k, p) => k + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3, 0), 0);
 
+// Cars: find the one surface error (metres-like, the same for every part) that brings the whole car
+// down to the budget, instead of the same ratio everywhere: the ratio kept 180k triangles of tyre
+// tread and melted the panels next to them. Normals count as error, so creases and lamp edges stay;
+// parts nobody looks at may be coarser, paint finer.
+function decimate(doc, maxTris) {
+  const parts = [];
+  let size = 0;
+  for (const mesh of doc.getRoot().listMeshes()) for (const prim of mesh.listPrimitives()) {
+    if (!prim.getIndices()) continue;
+    const pos = Float32Array.from(prim.getAttribute('POSITION').getArray()), n = pos.length / 3;
+    const nor = prim.getAttribute('NORMAL'), uv = prim.getMaterial()?.getBaseColorTexture() ? prim.getAttribute('TEXCOORD_0') : null;
+    // the distance copy has its colours baked in: the edge of a lamp is worth keeping too
+    const col = uv ? null : prim.getAttribute('COLOR_0');
+    const k = uv ? 5 : col ? 6 : 3, attr = new Float32Array(n * k), v = [0, 0, 0];
+    for (let i = 0; i < n; i++) {
+      if (nor) attr.set(nor.getElement(i, v).slice(0, 3), i * k);
+      if (uv) attr.set(uv.getElement(i, [0, 0]), i * k + 3);
+      if (col) attr.set(col.getElement(i, v).slice(0, 3), i * k + 3);
+    }
+    const name = prim.getMaterial()?.getName() || '';
+    const ease = /pneu|tire|tyre|wheel|roda|interi|interno/i.test(name) ? 3 : /paint|pintura|primary/i.test(name) ? 0.6 : 1;
+    const scale = MeshoptSimplifier.getScale(pos, 3);
+    size = Math.max(size, scale);
+    parts.push({ prim, idx: new Uint32Array(prim.getIndices().getArray()), pos, attr, k, weights: uv ? [0.3, 0.3, 0.3, 1, 1] : col ? [0.3, 0.3, 0.3, 0.6, 0.6, 0.6] : [0.3, 0.3, 0.3], ease, flags: uv ? ['ErrorAbsolute', 'Prune'] : ['ErrorAbsolute', 'Prune', 'Permissive'] });
+  }
+  const run = e => parts.map(p => MeshoptSimplifier.simplifyWithAttributes(p.idx, p.pos, 3, p.attr, p.k, p.weights, null, 0, e * p.ease, p.flags)[0]);
+  const count = r => r.reduce((n, a) => n + a.length / 3, 0);
+  let lo = 0, hi = size * 0.05, best = run(hi);
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) / 2, r = run(mid);
+    if (count(r) > maxTris) lo = mid; else { hi = mid; best = r; }
+  }
+  parts.forEach((p, i) => {
+    if (!best[i].length) { p.prim.dispose(); return; }
+    p.prim.setIndices(p.prim.getIndices().clone().setArray(best[i]));
+    compactPrimitive(p.prim);
+  });
+  console.log(`  surface error ${(hi / size * 100).toFixed(3)}% of the car's size`);
+}
+
 // Sculpted downloads can carry 500k triangles: simplify down to `maxTris` for the shipped copy.
 // `error` caps the deviation (fraction of the model size): props are small on screen and can take
 // a coarse 4%, cars stay under 1%.
-const budget = (maxTris, error) => async doc => {
+const budget = (maxTris, error, car = false) => async doc => {
   const n = triangles(doc);
-  if (n > maxTris) await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: maxTris / n, error }));
+  if (n > maxTris) {
+    if (car) decimate(doc, maxTris); else await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: maxTris / n, error }));
+  }
   console.log(`  triangles ${n | 0} -> ${triangles(doc) | 0}`);
 };
 
@@ -261,7 +374,7 @@ const sloppy = (maxTris, error) => async doc => {
   console.log(`  sloppy ${n | 0} -> ${triangles(doc) | 0}`);
 };
 
-async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshes = true, clips = null, merge = false, maxTris = Infinity, keepBox = null, fold = null, rotate = null, below = 0, dropBox = null, recolor = null, paint = undefined, simplifyError = 0.008 } = {}) {
+async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshes = true, clips = null, merge = false, maxTris = Infinity, keepBox = null, fold = null, rotate = null, below = 0, dropBox = null, recolor = null, fixes = null, car = false, paint = undefined, simplifyError = 0.008 } = {}) {
   let src = inFile;
   if (/\.fbx$/i.test(inFile)) src = fbx2glb(inFile);
   const doc = await io.read(src);
@@ -269,6 +382,8 @@ async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshe
     // animation-only files: drop skin meshes, keep the skeleton and the clip
     for (const m of doc.getRoot().listMeshes()) m.dispose();
   }
+  // drawn outlines (line primitives) look like wires on a car and break the triangle steps below
+  if (car) for (const m of doc.getRoot().listMeshes()) for (const p of m.listPrimitives()) if (p.getMode() !== 4) p.dispose();
   // only the named clips (animal packs ship each one twice, plus attacks and jumps)
   if (clips) for (const a of doc.getRoot().listAnimations()) if (!clips.includes(a.getName().replace(/^.*\|/, ''))) a.dispose();
   const tex = which('toktx') ? null : textureCompress({ targetFormat: 'webp', resize: [maxTex, maxTex] });
@@ -279,9 +394,10 @@ async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshe
     ...(below ? [dropBelow(below)] : []),
     ...(dropBox ? [dropInside(dropBox)] : []),
     ...(recolor ? [recolour(recolor)] : []),
+    ...(fixes ? [finish(fixes)] : []),
     ...(merge ? mergeParts() : []),
     dedup(), prune(), weld(), resample(),
-    ...(maxTris < Infinity ? [budget(maxTris, simplifyError)] : []),
+    ...(maxTris < Infinity ? [budget(maxTris, simplifyError, car)] : []),
     ...(paint !== undefined ? [palette(paint, true), join({ keepNamed: true })] : []),
   );
   if (lod) {
@@ -289,7 +405,7 @@ async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshe
     // download, which can be 20x heavier): 35% of its triangles, 512 px textures
     const lodDoc = cloneDocument(doc);
     const lodTex = tex && textureCompress({ targetFormat: 'webp', resize: [maxTex / 2, maxTex / 2] });
-    await lodDoc.transform(...(paint !== undefined ? [palette(paint), join({ keepNamed: true })] : []), budget(triangles(doc) * 0.35, Math.max(simplifyError, 0.02) * 2), sloppy(triangles(doc) * (paint === undefined ? 0.35 : 0.6), paint === undefined ? 0.05 : 0.006), prune(), ...(lodTex ? [lodTex] : []), quantize(), meshopt({ encoder: MeshoptEncoder }));
+    await lodDoc.transform(...(paint !== undefined ? [palette(paint), join({ keepNamed: true })] : []), budget(triangles(doc) * 0.35, Math.max(simplifyError, 0.02) * 2, car), sloppy(triangles(doc) * (paint === undefined ? 0.35 : 0.6), paint === undefined ? 0.05 : 0.006), prune(), ...(lodTex ? [lodTex] : []), quantize(), meshopt({ encoder: MeshoptEncoder }));
     await io.write(outFile.replace(/\.glb$/, '.lod1.glb'), lodDoc);
   }
   await doc.transform(...(tex ? [tex] : []), quantize(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
@@ -315,9 +431,9 @@ async function main() {
     const rel = `assets/${vid ? 'vehicles' : 'props'}/${vid || name.replace(/\.[^.]+$/, '')}.glb`;
     try {
       const c = credits(f);
-      const size = await optimize(f, path.join(ROOT, 'public', rel), { lod: true, maxTex: 1024, merge: true, maxTris: c?.maxTris || (vid ? 35000 : 5000), keepBox: c?.keepBox || null, fold: c?.fold || null, rotate: c?.rotate || null, below: c?.dropBelow || 0, dropBox: c?.dropBox || null, recolor: c?.recolor || null, paint: vid ? (c?.paint || null) : undefined, simplifyError: c?.simplifyError || (vid ? 0.008 : 0.04) });
+      const size = await optimize(f, path.join(ROOT, 'public', rel), { lod: true, maxTex: 1024, merge: true, maxTris: c?.maxTris || (vid ? 35000 : 5000), keepBox: c?.keepBox || null, fold: c?.fold || null, rotate: c?.rotate || null, below: c?.dropBelow || 0, dropBox: c?.dropBox || null, recolor: c?.recolor || null, fixes: c?.finish || null, car: !!vid, paint: vid ? (c?.paint || null) : undefined, simplifyError: c?.simplifyError || (vid ? 0.008 : 0.04) });
       // sidecar extras: "yaw" turns a model that faces backwards (degrees), "tint" repaints the body
-      if (vid) manifest.vehicles[vid] = { file: rel, ...(c?.yaw ? { yaw: c.yaw } : {}), ...(c?.tint ? { tint: c.tint, paint: c.paint } : {}), ...(c?.wheels === false ? { wheels: false } : {}) }; else manifest.props[path.basename(rel, '.glb')] = { file: rel };
+      if (vid) manifest.vehicles[vid] = { file: rel, ...(c?.yaw ? { yaw: c.yaw } : {}), ...(c?.tint ? { tint: c.tint, paint: c.paint } : {}), ...(c?.wheels === false ? { wheels: false } : {}), ...(c?.shift ? { shift: c.shift } : {}) }; else manifest.props[path.basename(rel, '.glb')] = { file: rel };
       console.log(`✓ ${path.basename(f)} → ${rel} (${kb(size)})`);
       manifest.credits.push({ asset: c?.title ? `${c.title} (${vid || 'prop'})` : path.basename(f), author: c?.author || '?', url: c?.url || '', license: c?.license || '?' });
     } catch (e) { console.warn(`✗ ${path.basename(f)}: ${e.message}`); }

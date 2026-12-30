@@ -8,7 +8,7 @@ const CAT_MULT = { animal: 1.0, hard: 1.35, stall: 0.8, cone: 0.12, car: 0.7, de
 const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpM = new THREE.Matrix4();
 
 export class Vehicle {
-  constructor(game, def, { isPlayer = false, name, ai = null, pos, heading = 0, glb = null }) {
+  constructor(game, def, { isPlayer = false, name, ai = null, pos, heading = 0, glb = null, drivers = null, look = 'player' }) {
     this.game = game;
     this.def = def;
     this.isPlayer = isPlayer;
@@ -16,7 +16,7 @@ export class Vehicle {
     this.ai = ai;
     this.phys = new CarPhysics(game.world, game.R, def, pos, heading);
     this.model = new CarModel(def, { rand: Math.random });
-    if (glb) this.model.useGLB(glb);
+    if (glb) { this.model.useGLB(glb); this.model.seatDriver(drivers, look); }
     game.scene.add(this.model.root);
     this.damage = 0;
     this.invoice = new Map();

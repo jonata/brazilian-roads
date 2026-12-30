@@ -4,11 +4,61 @@
   "license": "CC BY 4.0",
   "title": "chevrolet onix",
   "yaw": 180,
-  "simplifyError": 0.03,
   "tint": "#9b1b1f",
   "paint": [
     1,
     1,
     1
+  ],
+  "finish": [
+    {
+      "match": "^frontbump\\.1$",
+      "drop": true
+    },
+    {
+      "match": "^(group_1\\.1|instance_0\\.0|onix_90_2\\.0|onix_90_1\\.0)$",
+      "box": [
+        -1.2,
+        -1.2,
+        1.5,
+        1.2,
+        -0.42,
+        3
+      ],
+      "color": [
+        0.012,
+        0.012,
+        0.013
+      ],
+      "rough": 0.6
+    },
+    {
+      "match": "^right_rear_light$|^onix_90_1\\.3$",
+      "name": "lens_red",
+      "color": [
+        0.5,
+        0.01,
+        0.01
+      ],
+      "rough": 0.1
+    },
+    {
+      "match": "^instance_0\\.0$",
+      "color": [
+        0.012,
+        0.012,
+        0.013
+      ],
+      "rough": 0.5
+    },
+    {
+      "match": "^(group_1\\.1|group_5\\.0|material_0|right_front_light)$",
+      "color": [
+        0.75,
+        0.76,
+        0.78
+      ],
+      "rough": 0.35
+    }
   ]
 }

@@ -12,7 +12,8 @@
         1,
         0
       ],
-      "wheels": false
+      "wheels": false,
+      "shift": 0.12
     },
     "cg160": {
       "file": "assets/vehicles/cg160.glb",
@@ -45,11 +46,23 @@
       "yaw": 180
     },
     "hb20": {
-      "file": "assets/vehicles/hb20.glb"
+      "file": "assets/vehicles/hb20.glb",
+      "tint": "#1f57a4",
+      "paint": [
+        0.16,
+        0.23,
+        0.33
+      ]
     },
     "hilux": {
       "file": "assets/vehicles/hilux.glb",
-      "yaw": 180
+      "yaw": 180,
+      "tint": "#4a5057",
+      "paint": [
+        0.2,
+        0.21,
+        0.23
+      ]
     },
     "kombi": {
       "file": "assets/vehicles/kombi.glb"
@@ -73,12 +86,13 @@
         1,
         0
       ],
-      "wheels": false
+      "wheels": false,
+      "shift": 0.12
     },
     "golrebaixado": {
       "file": "assets/vehicles/golrebaixado.glb",
       "yaw": 180,
-      "tint": "#1b1b1f",
+      "tint": "#2c3038",
       "paint": [
         0.75,
         0.75,
@@ -211,7 +225,7 @@
       "license": "CC BY 4.0"
     },
     {
-      "asset": "Casa Comum Brasileira - Bairro - Grátis - (prop)",
+      "asset": "Casa Comum Brasileira - Bairro - Gr\u00e1tis - (prop)",
       "author": "M4theus",
       "url": "https://sketchfab.com/3d-models/948325fbf7af48fa9891bd48f6d00922",
       "license": "CC BY 4.0"
@@ -223,14 +237,14 @@
       "license": "CC BY 4.0"
     },
     {
-      "asset": "Honda CB 750 F Super Sport 1970💛 (cg160)",
-      "author": "ᗩᒪE᙭. Kᗩ.🚗",
+      "asset": "Honda CB 750 F Super Sport 1970\ud83d\udc9b (cg160)",
+      "author": "\u15e9\u14aaE\u166d. K\u15e9.\ud83d\ude97",
       "url": "https://sketchfab.com/3d-models/f121301624174b179ca4d50158797b03",
       "license": "CC BY 4.0"
     },
     {
-      "asset": "Honda CB 750 F Super Sport 1970💛 (used for the Fazer) (fazer)",
-      "author": "ᗩᒪE᙭. Kᗩ.🚗",
+      "asset": "Honda CB 750 F Super Sport 1970\ud83d\udc9b (used for the Fazer) (fazer)",
+      "author": "\u15e9\u14aaE\u166d. K\u15e9.\ud83d\ude97",
       "url": "https://sketchfab.com/3d-models/f121301624174b179ca4d50158797b03",
       "license": "CC BY 4.0"
     },

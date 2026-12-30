@@ -541,22 +541,30 @@ export class Obstacles {
     const bb = new THREE.Box3();
     glb.traverseVisible(o => { if (o.isMesh) bb.expandByObject(o); });
     bb.applyMatrix4(m.body.matrixWorld.clone().invert());
-    // the roof under the bar: a ray down the middle (the box top can be a mirror or an antenna)
-    const ray = new THREE.Raycaster(new THREE.Vector3(0, bb.max.y + 1, (bb.max.z + bb.min.z) / 2).applyMatrix4(m.body.matrixWorld), new THREE.Vector3(0, -1, 0));
-    const hit = ray.intersectObject(glb, true)[0];
-    const roof = hit ? hit.point.applyMatrix4(m.body.matrixWorld.clone().invert()).y : bb.max.y;
+    // where the bodywork is, felt with rays (the box includes the mirrors and the aerial)
+    const inv = m.body.matrixWorld.clone().invert(), ray = new THREE.Raycaster();
+    const feel = (from, dir, axis) => {
+      ray.set(new THREE.Vector3(...from).applyMatrix4(m.body.matrixWorld), new THREE.Vector3(...dir).transformDirection(m.body.matrixWorld));
+      const hit = ray.intersectObject(glb, true)[0];
+      return hit ? hit.point.applyMatrix4(inv)[axis] : null;
+    };
+    const mid = (bb.max.z + bb.min.z) / 2, bl = (bb.max.z - bb.min.z) * 0.5, by = bb.min.y + (bb.max.y - bb.min.y) * 0.42;
+    const roofs = [-0.4, -0.25, 0.25, 0.4].map(x => feel([x, bb.max.y + 1, mid], [0, -1, 0], 'y')).filter(v => v !== null);
+    const roof = roofs.length ? Math.max(...roofs) : bb.max.y;
+    const doors = [-0.5, -0.25, 0, 0.25, 0.5].map(k => feel([bb.max.x + 1, by, mid + k * bl], [-1, 0, 0], 'x')).filter(v => v !== null);
+    const door = doors.length ? Math.max(...doors) : bb.max.x;
     // side bands with lettering, just proud of the doors
     const band = signTexture(this.lang === 'en' ? 'MILITARY POLICE' : 'POLÍCIA MILITAR', { bg: '#1d3f8f', fg: '#ffffff', border: '#1d3f8f', w: 1024, h: 128 });
     const bandMat = new THREE.MeshStandardMaterial({ map: band, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2 });
-    const bl = (bb.max.z - bb.min.z) * 0.62, bh = 0.2, by = bb.min.y + (bb.max.y - bb.min.y) * 0.42;
+    const bh = 0.2;
     for (const sx of [-1, 1]) {
       const p = new THREE.Mesh(new THREE.PlaneGeometry(bl, bh), bandMat);
-      p.position.set(sx * (bb.max.x + 0.004), by, (bb.max.z + bb.min.z) / 2);
+      p.position.set(sx * (door + 0.006), by, mid);
       p.rotation.y = sx * Math.PI / 2;
       m.body.add(p);
     }
     // light bar: black base, red and blue domes that flash
-    const top = roof, cz = (bb.max.z + bb.min.z) / 2;
+    const top = roof, cz = mid;
     const base = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.07, 0.3), new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.5, metalness: 0.4 }));
     base.position.set(0, top - 0.005, cz);
     m.body.add(base);
