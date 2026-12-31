@@ -210,6 +210,7 @@ export class Obstacles {
       if (cargo === 'melon') this.dynamicProp(P.melon(), pos, this.R.ColliderDesc.ball(0.28), 6, { cat: 'stall', label: 'melancia', fx: 'melon' });
       else this.dynamicProp(P.beerCrate(), pos, this.R.ColliderDesc.cuboid(0.22, 0.15, 0.16), 5, { cat: 'stall', label: 'cerveja', fx: 'beer' });
     }
+    if (cargo === 'melon') for (let i = 0; i < 4; i++) this.addStatic(P.melonHalf(), s.z - 5 + this.rnd() * 10, side * (0.4 + this.rnd() * 2.4), this.rnd() * 6);
     const c = createCharacter('seller', this.rnd, { product: 'water' });
     c.play('wave');
     this.addStatic(c.root, s.z + 4, side * 7);

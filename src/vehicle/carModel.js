@@ -160,19 +160,21 @@ function seatGeometry() {
 
 // Number plates: the old grey ones (ABC-1234) and the Mercosul pattern (ABC1D23) with its blue band.
 const plateMats = new Map();
-function plateMaterial(text) {
+function plateMaterial(text, moto = false) {
   if (plateMats.has(text)) return plateMats.get(text);
   const c = document.createElement('canvas'), g = c.getContext('2d'), old = text.includes('-');
-  c.width = 384; c.height = 125;
-  g.fillStyle = '#191a1c'; g.fillRect(0, 0, 384, 125);
-  g.fillStyle = old ? '#b4b6b6' : '#eef0f0'; g.fillRect(4, 4, 376, 117);
+  c.width = moto ? 256 : 384; c.height = moto ? 221 : 125;
+  g.fillStyle = '#191a1c'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = old ? '#b4b6b6' : '#eef0f0'; g.fillRect(4, 4, c.width - 8, c.height - 8);
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = old ? '#26282a' : '#163a8c';
   if (!old) g.fillRect(4, 4, 376, 27);
   if (!old) g.fillStyle = '#ffffff';
-  g.font = 'bold 20px Arial, sans-serif'; g.fillText(old ? 'BR - BURACOS' : 'BRASIL', 192, old ? 21 : 18);
+  g.font = 'bold 20px Arial, sans-serif'; g.fillText(old ? 'BR - BURACOS' : 'BRASIL', c.width / 2, old ? 21 : 18);
   g.fillStyle = '#101113'; g.font = '92px "Bebas Neue", Impact, sans-serif';
-  g.fillText(text.split('').join('\u200a'), 192, 80, 350);
+  // motorcycles carry a square plate: letters over numbers
+  if (moto) text.split('-').forEach((t, i) => g.fillText(t.split('').join('\u200a'), 128, 78 + i * 88, 220));
+  else g.fillText(text.split('').join('\u200a'), 192, 80, 350);
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   const m = new THREE.MeshStandardMaterial({ map, roughness: 0.5, metalness: 0.1 });
@@ -669,9 +671,11 @@ export class CarModel {
     };
     const fit = (lamp, front) => {
       const sx = Math.sign(lamp.position.x) || 1, dirZ = front ? -1 : 1;
-      let p = fromGlass(sx, front, lamp.position.x === 0);
+      const at = this.def.lamps?.[front ? 'front' : 'rear'];
+      let p = at ? null : fromGlass(sx, front, lamp.position.x === 0);
       if (!p) {
-        const origin = this.body.localToWorld(new THREE.Vector3(sx * W * 0.34, ground + h * (front ? 0.42 : 0.52), front ? L : -L));
+        const x = at ? at[0] * (lamp.position.x === 0 ? 1 : sx) : sx * W * 0.34, y = at ? at[1] : h * (front ? 0.42 : 0.52);
+        const origin = this.body.localToWorld(new THREE.Vector3(x, ground + y, front ? L : -L));
         ray.set(origin, new THREE.Vector3(0, 0, dirZ).transformDirection(this.body.matrixWorld));
         const hit = ray.intersectObject(scene, true).find(o => o.object.visible);
         if (!hit) { lamp.userData.broken = true; lamp.visible = false; return; }
@@ -693,13 +697,14 @@ export class CarModel {
   // Number plates, front and back: a grid of rays at the given height feels the bodywork, the plate
   // leans with it and rests on its highest point, so no bumper pokes through.
   fitPlates(scene, ground) {
-    const [text, ...heights] = this.def.plate, ray = new THREE.Raycaster(), geos = [];
+    const [text, ...heights] = this.def.plate, ray = new THREE.Raycaster(), geos = [], moto = this.def.kind === 'moto';
     this.root.updateMatrixWorld(true);
-    const toBody = this.body.matrixWorld.clone().invert(), W = 0.4, H = 0.13;
-    heights.forEach((h, i) => {
+    const toBody = this.body.matrixWorld.clone().invert(), W = moto ? 0.22 : 0.4, H = moto ? 0.19 : 0.13;
+    heights.forEach((at, i) => {
+      const [h, x0 = 0] = [at].flat();
       const dir = i ? -1 : 1, y0 = ground + h, rows = [];
-      for (const dy of [-0.06, -0.02, 0.02, 0.06]) for (const x of [-0.18, -0.09, 0.01, 0.09, 0.18]) {
-        ray.set(this.body.localToWorld(new THREE.Vector3(x, y0 + dy, -dir * this.d.len)), new THREE.Vector3(0, 0, dir).transformDirection(this.body.matrixWorld));
+      for (const dy of [-0.46, -0.15, 0.15, 0.46].map(k => k * H)) for (const x of [-0.45, -0.22, 0.02, 0.22, 0.45].map(k => k * W)) {
+        ray.set(this.body.localToWorld(new THREE.Vector3(x0 + x, y0 + dy, -dir * this.d.len)), new THREE.Vector3(0, 0, dir).transformDirection(this.body.matrixWorld));
         const hit = ray.intersectObject(scene, true).find(o => o.object.visible && !o.object.material.transparent);
         if (hit) rows.push([dy, hit.point.applyMatrix4(toBody).z * dir]);
       }
@@ -712,10 +717,10 @@ export class CarModel {
       const z = Math.min(...near.map(r => r[1] - slope * r[0])) - 0.008;
       const g = new THREE.PlaneGeometry(W, H);
       if (dir > 0) g.rotateY(Math.PI);
-      geos.push(g.rotateX(Math.atan(slope) * dir).translate(0, y0, z * dir));
+      geos.push(g.rotateX(Math.atan(slope) * dir).translate(x0, y0, z * dir));
     });
     if (!geos.length) return;
-    this.plates = new THREE.Mesh(mergeGeometries(geos), plateMaterial(text));
+    this.plates = new THREE.Mesh(mergeGeometries(geos), plateMaterial(text, moto));
     this.body.add(this.plates);
   }
 
@@ -737,7 +742,13 @@ export class CarModel {
     const tall = new THREE.Box3().setFromObject(who).max.y, k = THREE.MathUtils.clamp((top + this.d.hgt / 2 - 0.05) / tall, 0.86, 0.96);
     who.scale.setScalar(k);
     who.position.set(x, top - tall * k, z);
-    if (seats) for (const sx of [0, -2 * x]) { const s = new THREE.Mesh(seatGeometry(), seatMat); s.position.x = sx / k; who.add(s); }
+    if (seats) {
+      const cab = [0, -2 * x / k].map(sx => seatGeometry().clone().translate(sx, 0, 0));
+      // rear bench with its backrest, and the shelf behind it
+      if (seats === 'all') cab.push(...[[1.06, 0.16, 0.46, -0.14, -0.72, 0], [1.06, 0.5, 0.12, 0.12, -0.98, -0.2], [1.0, 0.04, 0.34, 0.3, -1.2, 0]]
+        .map(([w, h, d, y, zz, tilt]) => new RoundedBoxGeometry(w, h, d, 2, Math.min(0.05, h * 0.4)).rotateX(tilt).translate(-x / k, y, zz)));
+      who.add(new THREE.Mesh(mergeGeometries(cab), seatMat));
+    }
     who.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
     this.body.add(who);
     this.driver = { root: who, head };

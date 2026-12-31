@@ -12,3 +12,13 @@ export function placeFloater(box, placed, { left, right, top, bottom }, gap = 6)
   if (out.free) placed.push(out);
   return out;
 }
+
+// Which message a new one replaces or repeats, so they never pile up over the road. `list` is oldest
+// first, items { text, bubble }: `same` is the one on screen saying the same thing (counted up
+// instead of shown twice), `drop` are the oldest of its kind that must go to keep within `max`.
+export function admitFloater(list, text, bubble, max) {
+  const same = list.find(f => f.text === text && f.bubble === bubble);
+  if (same) return { same, drop: [] };
+  const kind = list.filter(f => f.bubble === bubble);
+  return { same: null, drop: kind.slice(0, Math.max(0, kind.length + 1 - max)) };
+}

@@ -439,16 +439,6 @@ function roadColors(terrain, s, cols) {
       const tint = seg.type === 'flood' ? [0.7, 0.65, 0.5] : [1, 1, 1]; // dirt and mud: roadSurface
       r += (tint[0] - 1) * fade; g += (tint[1] - 1) * fade; b += (tint[2] - 1) * fade;
     }
-    const f = terrain.featureAt(u, z, 0.25);
-    if (f) {
-      if (f.type === 'bump') {
-        // the bump's paint is a decal (bumpDecals); the road under it stays plain
-      } else if (f.type === 'pothole' && f.painted) {
-        // painted for the Copa (the hole itself is a decal, see potholeDecals)
-        const k = 1 - Math.min(1, Math.hypot(u - f.u, z - f.z) / f.r);
-        r = 0.4 + k * 0.4; g = 1.1; b = 0.35;
-      }
-    }
     col[i * 3] = r; col[i * 3 + 1] = g; col[i * 3 + 2] = b;
   }
   return col;
@@ -665,7 +655,7 @@ function potholeDecals(group, terrain, unpaved) {
       uv.push(a * f.r / 1.3 + seed, b * f.r * sz / 1.3);
       // off the asphalt there is nothing to break
       local.push(a, b, Math.abs(u) + (unpaved(f.z) ? 100 : 0)); // +100: a hole in an earth road, no asphalt to show
-      info.push(water, f.r, seed, terrain.heading(f.z));
+      info.push(water + (f.painted ? 2 : 0), f.r, seed, terrain.heading(f.z));
     }
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
@@ -692,6 +682,7 @@ function potholeDecals(group, terrain, unpaved) {
       .replace('#include <common>', `#include <common>
         uniform sampler2D tNoise; uniform float uWet; varying vec4 vHole; varying vec3 vLocal; varying vec3 vHoleW;
         float gFloor; float gWater;
+        float holeWater() { return mod(vHole.x, 2.0); } // +2 marks a hole the neighbours painted
         const float EDGE = 0.80;
         float noiseAt(vec2 p) { return textureLod(tNoise, p, 0.0).r; }
         // distance from the middle with the coastline of a broken edge: bays, then teeth
@@ -737,7 +728,7 @@ function potholeDecals(group, terrain, unpaved) {
             col *= mix(0.45, 1.0, smoothstep(0.0, 0.22, EDGE - f));                 // shaded under the edge
             // standing water: its own shoreline, damp earth around it
             float shore = length(p - vec2(0.12, -0.08)) + (noiseAt(p * 0.22 + vHole.z * 9.0) - 0.5) * 1.1;
-            float level = max(vHole.x, uWet * 0.7) * 0.85;
+            float level = max(holeWater(), uWet * 0.7) * 0.85;
             col *= mix(1.0, 0.5, step(0.01, level) * (1.0 - smoothstep(level, level + 0.22, shore)));
             gWater = step(0.01, level) * (1.0 - smoothstep(level - 0.05, level, shore));
             col = mix(col, vec3(0.085, 0.052, 0.028), gWater * 0.85);
@@ -752,7 +743,10 @@ function potholeDecals(group, terrain, unpaved) {
           float dust = (1.0 - smoothstep(0.0, 0.55, out1)) * smoothstep(0.42, 0.68, grain) * 0.5 * (1.0 - uWet);
           col = mix(vec3(0.17, 0.12, 0.085), vec3(0.19, 0.18, 0.165) * (0.6 + fine * 0.7), chip);
           col = mix(col, vec3(0.012), crack);
-          a = max(crack * 0.9, max(chip * 0.8, dust)) * (1.0 - smoothstep(1.5, 1.72, max(abs(q.x), abs(q.y))));
+          // the neighbours' warning: a ring of spray paint around the hole, worn by the tyres
+          float ring = step(2.0, vHole.x) * (1.0 - earth) * smoothstep(0.18, 0.2, out1) * (1.0 - smoothstep(0.235, 0.265, out1)) * smoothstep(0.55, 0.8, fine * 0.6 + grain * 0.9);
+          col = mix(col, vec3(0.78, 0.74, 0.62), ring * (1.0 - crack));
+          a = max(max(crack * 0.9, ring * 0.92), max(chip * 0.8, dust)) * (1.0 - smoothstep(1.5, 1.72, max(abs(q.x), abs(q.y))));
           if (a < 0.02) discard;
         }
         diffuseColor = vec4(col, a);`)

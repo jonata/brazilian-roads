@@ -372,8 +372,66 @@ export function overturnedTruck(cargo = 'melon') {
   for (let i = 0; i < 3; i++) at(cyl(0.5, 0.5, 0.4, 0x1a1a1a, 12), 1.3, 0.5 + i * 0, -3 + i * 2.6, g).rotation.x = 0;
   return mergePlain(g);
 }
-export function melon() { const m = sphere(0.28, 0x2f8a3b, 8); m.scale.set(1, 0.85, 1.25); return m; }
-export function beerCrate() { return box(0.45, 0.3, 0.32, 0xf2c230); }
+
+// The spilled load: one small texture each, shared by every melon and every crate.
+const cargoMats = new Map();
+function cargoMat(key, w, h, draw, opts) {
+  if (!cargoMats.has(key)) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    let seed = 11;
+    draw(c.getContext('2d'), () => ((seed = (seed * 16807) % 2147483647) / 2147483647));
+    const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+    cargoMats.set(key, new THREE.MeshStandardMaterial({ map, ...opts }));
+  }
+  return cargoMats.get(key);
+}
+const cargoMesh = (g, m) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; return o; };
+// rind on the left three quarters (ragged dark stripes from end to end), flesh with pips on the right
+const melonMat = () => cargoMat('melon', 256, 128, (g, rnd) => {
+  g.fillStyle = '#5f8a3c'; g.fillRect(0, 0, 192, 128);
+  for (let i = 0; i < 900; i++) { g.fillStyle = rnd() < 0.5 ? '#6d984566' : '#50793366'; g.fillRect(rnd() * 190, rnd() * 128, 2, 3 + rnd() * 5); }
+  g.fillStyle = '#1d3f1c';
+  for (let k = 0; k < 10; k++) for (let y = 0; y < 128; y += 2) { const w = 5 + rnd() * 7; g.fillRect(k * 19.2 + 9 - w / 2 + Math.sin(y * 0.35 + k * 2) * 2.5, y, w, 2); }
+  g.fillStyle = '#e4e6c0'; g.fillRect(192, 0, 64, 128);
+  g.fillStyle = '#c4303a'; g.beginPath(); g.arc(224, 64, 27, 0, 7); g.fill();
+  g.fillStyle = '#d9525a'; g.beginPath(); g.arc(224, 64, 14, 0, 7); g.fill();
+  g.fillStyle = '#1c1210';
+  for (let i = 0; i < 22; i++) { const a = i * 2.4, r = 9 + (i % 3) * 6; g.beginPath(); g.ellipse(224 + Math.cos(a) * r, 64 + Math.sin(a) * r, 1.1, 2, a + 1.57, 0, 7); g.fill(); }
+}, { roughness: 0.42 });
+const rindUv = g => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 0.75); return g; };
+export function melon() {
+  return cargoMesh(geo('melon', () => rindUv(new THREE.SphereGeometry(0.28, 18, 12)).rotateX(Math.PI / 2).scale(1, 0.92, 1.22)), melonMat());
+}
+// One that did not survive: half a melon, red side up.
+export function melonHalf() {
+  return cargoMesh(geo('melonHalf', () => {
+    const rind = rindUv(new THREE.SphereGeometry(0.28, 18, 7, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)), flesh = new THREE.CircleGeometry(0.28, 18).rotateX(-Math.PI / 2), uv = flesh.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.875 + (uv.getX(i) - 0.5) * 0.24, 0.5 + (uv.getY(i) - 0.5) * 0.48);
+    return mergeGeometries([rind, flesh]).scale(1, 0.75, 1.15).rotateZ(0.22).translate(0, 0.2, 0);
+  }), melonMat());
+}
+// Yellow plastic crate: slotted sides with the brand (left half of the texture), bottle caps on top.
+export function beerCrate() {
+  return cargoMesh(geo('beerCrate', () => {
+    const g = new THREE.BoxGeometry(0.45, 0.3, 0.32), uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 0.5 + (i >= 8 && i < 12 ? 0.5 : 0)); // face 2 is the top
+    return g;
+  }), cargoMat('beer', 512, 192, (g, rnd) => {
+    g.fillStyle = '#c98f16'; g.fillRect(0, 0, 512, 192);
+    g.fillStyle = '#e0a920'; g.fillRect(8, 8, 240, 26); g.fillRect(8, 158, 240, 26); g.fillRect(8, 62, 240, 68);
+    g.fillStyle = '#2b1c08';
+    for (let i = 0; i < 6; i++) for (const y of [40, 136]) g.fillRect(16 + i * 39, y, 28, 17);
+    g.fillStyle = '#a3171c'; g.font = 'bold 46px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('GELADA', 128, 98, 210);
+    g.fillStyle = '#1d1408'; g.fillRect(266, 12, 236, 168);
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) {
+      const x = 286 + i * 39, y = 33 + j * 42;
+      g.fillStyle = '#4a2a10'; g.beginPath(); g.arc(x, y, 17, 0, 7); g.fill();
+      if (rnd() < 0.85) { g.fillStyle = '#d8d3c4'; g.beginPath(); g.arc(x, y, 10, 0, 7); g.fill(); g.fillStyle = '#b3222a'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
+    }
+    g.fillStyle = '#3a240a33';
+    for (let i = 0; i < 160; i++) g.fillRect(rnd() * 512, rnd() * 192, 2 + rnd() * 9, 1 + rnd() * 2);
+  }, { roughness: 0.6 }));
+}
 
 // The cart alone (planks, sides, two spoked wheels and shafts), for a rigged animal to pull.
 export function cartBody() {

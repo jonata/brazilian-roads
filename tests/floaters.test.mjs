@@ -1,6 +1,6 @@
 // Pop-up messages: always whole on screen and never on top of each other.
 import assert from 'node:assert/strict';
-import { placeFloater } from '../src/ui/floaters.js';
+import { admitFloater, placeFloater } from '../src/ui/floaters.js';
 
 const view = { left: 8, right: 1272, top: 144, bottom: 576 };
 const inside = b => b.x - b.w / 2 >= view.left - 1e-6 && b.x + b.w / 2 <= view.right + 1e-6 && b.y - b.h / 2 >= view.top - 1e-6 && b.y + b.h / 2 <= view.bottom + 1e-6;
@@ -22,4 +22,20 @@ for (let n = 0; n < 500; n++) {
   }
   for (let i = 0; i < 6; i++) for (let j = 0; j < i; j++) assert.ok(!overlap(placed[i], placed[j]), `messages overlap (round ${n})`);
 }
+
+// messages never pile up: a repeat is counted on the one already there, and only two stay
+const list = [];
+const show = (text, bubble = false, max = 2) => {
+  const { same, drop } = admitFloater(list, text, bubble, max);
+  if (same) { same.n++; return; }
+  for (const d of drop) list.splice(list.indexOf(d), 1);
+  list.push({ text, bubble, n: 1 });
+};
+show('Farol: já era'); show('Farol: já era');
+assert.deepEqual(list, [{ text: 'Farol: já era', bubble: false, n: 2 }]);
+show('Olha a água!', true); show('Furou a blitz'); show('Furou o pedágio');
+assert.deepEqual(list.filter(f => !f.bubble).map(f => f.text), ['Furou a blitz', 'Furou o pedágio'], 'the oldest notice makes room');
+assert.equal(list.filter(f => f.bubble).length, 1, 'a notice does not push out someone talking');
+show('Moço, compra?', true, 1);
+assert.deepEqual(list.filter(f => f.bubble).map(f => f.text), ['Moço, compra?'], 'one person talking at a time on a phone');
 console.log('all pop-up message checks passed');

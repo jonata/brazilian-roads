@@ -65,7 +65,11 @@ for (const c of cars) {
   check(c.seat?.length === 2 && c.seat[0] > 0, `${c.id}: the driver sits on the left`);
   check(/^[A-Z]{3}(-\d{4}|\d[A-Z]\d{2})$/.test(c.plate?.[0] || ''), `${c.id}: Brazilian plate ${c.plate?.[0]}`);
 }
-check(new Set(cars.map(c => c.plate[0])).size === cars.length, 'no two cars share a plate');
+for (const m of VEHICLES.filter(v => v.kind === 'moto')) check(/^[A-Z]{3}-\d{4}$/.test(m.plate?.[0] || ''), `${m.id}: Brazilian plate ${m.plate?.[0]}`);
+check(new Set(VEHICLES.map(c => c.plate[0])).size === VEHICLES.length, 'no two vehicles share a plate');
+for (const v of VEHICLES) for (const [end, [x, y]] of Object.entries(v.lamps || {})) check(Math.abs(x) < 0.9 && y > 0.3 && y < 1.3, `${v.id}: ${end} lamps at a height and width lamps have`);
+// a cab with no seats of its own shows through the glass
+for (const id of ['ka', 'hilux', 'kombi']) check(!!cars.find(c => c.id === id).seats, `${id}: the empty cab gets seats`);
 
 if (fail) { console.log(`\n${fail} failed`); process.exit(1); }
 console.log('\nall car checks passed');

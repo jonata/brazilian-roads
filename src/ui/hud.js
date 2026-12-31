@@ -1,6 +1,6 @@
 // In-race HUD: damage + repair bill, timer, patience meter, speed, live ranking, floaters, touch controls.
 import * as THREE from 'three';
-import { placeFloater } from './floaters.js';
+import { admitFloater, placeFloater } from './floaters.js';
 import { STRINGS } from '../data/text.js';
 import { isMobile } from '../quality.js';
 import carClean from './img/car_clean.webp';
@@ -111,7 +111,9 @@ export class HUD {
     const L = race.terrain.length;
     race.vehicles.forEach((v, i) => (this.progDots[i].style.left = Math.min(100, Math.max(0, (v.z / L) * 100)) + '%'));
     this.rankT -= dt;
-    if (this.rankT <= 0) {
+    // the player's own damage shows in the standings at once, the rest refreshes a few times a second
+    if (this.rankT <= 0 || p.damage !== this.rankDmg) {
+      this.rankDmg = p.damage;
       this.rankT = 0.3;
       const sorted = [...race.vehicles].sort((a, b) => a.damage - b.damage || b.z - a.z);
       // phones hide the standings panel: the timer carries a compact position chip instead
@@ -123,17 +125,17 @@ export class HUD {
     const cam = race.camera;
     const bn = this.el('h-banner'), bannerBox = bn?.classList.contains('show') ? bn.getBoundingClientRect() : null;
     const placed = bannerBox ? [{ x: bannerBox.x + bannerBox.width / 2, y: bannerBox.y + bannerBox.height / 2, w: bannerBox.width, h: bannerBox.height }] : [];
-    for (let i = this.floaters.length - 1; i >= 0; i--) {
-      const f = this.floaters[i];
+    // notices first, in the strip above the player's car; people talking fit around them
+    for (const f of [...this.floaters].reverse().sort((a, b) => a.bubble - b.bubble)) {
       f.t += dt;
       const k = f.t / f.life;
-      if (k >= 1) { f.el.remove(); this.floaters.splice(i, 1); continue; }
+      if (k >= 1) { f.el.remove(); this.floaters.splice(this.floaters.indexOf(f), 1); continue; }
       this.tmp.copy(f.pos).y += k * 1.5;
       this.tmp.project(cam);
       if (this.tmp.z > 1) { f.el.style.opacity = 0; continue; }
       // whole on screen, below the corner panels, clear of the banner and of each other
       const w = window.innerWidth, h = window.innerHeight;
-      const { x, y, free } = placeFloater({ x: (this.tmp.x * 0.5 + 0.5) * w, y: (-this.tmp.y * 0.5 + 0.5) * h, w: f.w, h: f.h }, placed, { left: 8, right: w - 8, top: h * 0.2, bottom: h * 0.8 });
+      const { x, y, free } = placeFloater({ x: (this.tmp.x * 0.5 + 0.5) * w, y: (-this.tmp.y * 0.5 + 0.5) * h, w: f.w, h: f.h }, placed, { left: 8, right: w - 8, top: h * 0.2, bottom: h * (f.bubble ? 0.8 : 0.46) });
       f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${f.scale * (k < 0.1 ? 0.6 + k * 4 : 1)})`;
       f.el.style.opacity = !free ? 0 : k > 0.75 ? (1 - k) * 4 : 1;
     }
@@ -141,14 +143,22 @@ export class HUD {
 
   floater(text, pos, color = '#fff', scale = 1, { bubble = false } = {}) {
     if (!this.floatRoot || !text) return;
-    if (this.floaters.length > 7) { const old = this.floaters.shift(); old.el.remove(); }
+    // two notices and two people talking at most (one of them on a phone)
+    const { same, drop } = admitFloater(this.floaters, text, bubble, bubble && window.innerHeight < 500 ? 1 : 2);
+    if (same) {
+      if (!bubble) same.el.textContent = `${text} ×${++same.n}`;
+      Object.assign(same, { t: Math.min(same.t, same.life * 0.1), w: same.el.offsetWidth * same.scale });
+      same.pos.copy(pos);
+      return;
+    }
+    for (const old of drop) { old.el.remove(); this.floaters.splice(this.floaters.indexOf(old), 1); }
     const el = document.createElement('div');
     el.className = bubble ? 'floater bubble' : 'floater';
     el.textContent = text;
     el.style.color = color;
     this.floatRoot.appendChild(el);
     // measured once (a bubble's tail hangs below its box)
-    this.floaters.push({ el, pos: pos.clone(), t: 0, life: 2.2, scale, w: el.offsetWidth * scale, h: (el.offsetHeight + (bubble ? 14 : 0)) * scale });
+    this.floaters.push({ el, text, bubble, n: 1, pos: pos.clone(), t: 0, life: 2.2, scale, w: el.offsetWidth * scale, h: (el.offsetHeight + (bubble ? 14 : 0)) * scale });
   }
 
   banner(text, ms = 2600) {
