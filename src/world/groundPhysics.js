@@ -48,6 +48,36 @@ export function sampleGrid(terrain, z0, z1, dz, us, { sink = 0, skipInner = fals
   return { pos, uv, idx: new Uint32Array(idx), rows, cols };
 }
 
+export const ROAD_CHUNK = 100; // the road is meshed in pieces this long
+
+// The triangles of the road mesh over a rectangle of road (u across, z along), as the mesh built
+// with the same dz and columns has them. What is painted on the road with these lies exactly on
+// it; a grid of its own would dip under the road wherever a road triangle bridges a hollow.
+export function roadPatch(terrain, dz, us, u0, u1, z0, z1) {
+  const pos = [], at = [], idx = [];
+  let j0 = 0, j1 = us.length - 1;
+  while (j0 < j1 - 1 && us[j0 + 1] <= u0) j0++;
+  while (j1 > j0 + 1 && us[j1 - 1] >= u1) j1--;
+  const cols = us.slice(j0, j1 + 1), n = cols.length;
+  for (let c = Math.max(0, Math.floor((z0 - terrain.start) / ROAD_CHUNK)); ; c++) {
+    const a = terrain.start + c * ROAD_CHUNK, b = Math.min(terrain.end, a + ROAD_CHUNK);
+    if (a >= z1 || a >= terrain.end) break;
+    const rows = Math.max(1, Math.round((b - a) / dz)), step = (b - a) / rows;
+    const r0 = Math.max(0, Math.floor((z0 - a) / step)), r1 = Math.min(rows, Math.ceil((z1 - a) / step));
+    if (r1 <= r0) continue;
+    const base = pos.length / 3;
+    for (let r = r0; r <= r1; r++) {
+      const z = a + ((b - a) * r) / rows, cx = terrain.cx(z), sec = 1 / Math.cos(terrain.heading(z));
+      for (const u of cols) { pos.push(cx + u * sec, terrain.heightLocal(u, z), z); at.push(u, z); }
+    }
+    for (let r = 0; r < r1 - r0; r++) for (let j = 0; j < n - 1; j++) {
+      const p = base + r * n + j;
+      idx.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
+    }
+  }
+  return { pos, at, idx };
+}
+
 // Physics: road trimesh chunks (fine) + terrain chunks (coarse) + side walls.
 export function buildGroundColliders(world, R, terrain, z0 = terrain.start, z1 = terrain.end, quality = 1) {
   const colliders = [];

@@ -1,7 +1,7 @@
 // Visual world for a route: road and terrain meshes, scenery, signs, start/finish arches.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { sampleGrid, roadColumns, terrainColumns } from './groundPhysics.js';
+import { sampleGrid, roadColumns, terrainColumns, roadPatch, ROAD_CHUNK } from './groundPhysics.js';
 import { roadTexture, signTexture } from '../gfx/textures.js';
 import { scatter, scatterGLB, consolidate, mergePlain } from '../gfx/bake.js';
 import { asphaltMaps, photoSet, wettable, puddleMask, surfaceUniforms } from '../gfx/surfaces.js';
@@ -58,8 +58,8 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   for (const t of [scan.normal, scan.rough]) t.repeat.set(6, 4.5);
   const cols = roadColumns(quality.roadStep);
   const dz = quality.roadDz;
-  for (let z = terrain.start; z < terrain.end; z += 100) {
-    const s = sampleGrid(terrain, z, Math.min(terrain.end, z + 100), dz, cols);
+  for (let z = terrain.start; z < terrain.end; z += ROAD_CHUNK) {
+    const s = sampleGrid(terrain, z, Math.min(terrain.end, z + ROAD_CHUNK), dz, cols);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(s.pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2));
@@ -119,7 +119,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     group.add(m);
   }
 
-  potholeDecals(group, terrain, z => route.surface === 'dirt' || ['dirt', 'mud'].includes(terrain.segmentAt(z)?.type));
+  potholeDecals(group, terrain, dz, cols, z => route.surface === 'dirt' || ['dirt', 'mud'].includes(terrain.segmentAt(z)?.type));
   bumpDecals(group, terrain);
   wearDecals(group, terrain, quality);
 
@@ -634,33 +634,32 @@ function setPieces(group, terrain, rnd, props, theme, shadows) {
   scatterGLB(group, props.ph_utility_box_01, out.box, { height: 1.6, shadows });
 }
 
-// Potholes as decals that follow the bowl in the road surface (the road mesh alone is too coarse
-// to draw them). The outline is a noise field, not a circle; inside it a short ray march finds the
-// broken edge of the asphalt layer, so its thickness shows on the far side and hides on the near
-// one. The floor is gravel and red earth, the rim is chipped, cracks run out into the lane and the
-// wider holes hold muddy water. All potholes of the route are one merged mesh, one draw call.
+// Potholes as decals laid on the road mesh's own triangles, so that no part of the road covers
+// them. The outline is a noise field, not a circle; inside it a short ray march finds the broken
+// edge of the asphalt layer, so its thickness shows on the far side and hides on the near one. The
+// floor is gravel and red earth, the rim is chipped, cracks run out into the lane and the wider
+// holes hold muddy water. All potholes of the route are one merged mesh, one draw call.
 const HOLE_REACH = 1.75; // the decal's half size, in hole radii
-function potholeDecals(group, terrain, unpaved) {
-  const holes = terrain.features.filter(f => f.type === 'pothole');
+function potholeDecals(group, terrain, dz, cols, unpaved) {
+  // the widest last: where holes run into each other its floor covers the edges of the others
+  const holes = terrain.features.filter(f => f.type === 'pothole').sort((a, b) => a.r - b.r);
   if (!holes.length) return;
   const pos = [], uv = [], local = [], info = [], idx = [];
   for (const f of holes) {
-    const N = f.minor ? 8 : 16, base = pos.length / 3, sz = 1 / Math.sqrt(f.sz || 1), seed = (f.z * 0.137 + 7) % 1;
+    const base = pos.length / 3, sz = 1 / Math.sqrt(f.sz || 1), seed = (f.z * 0.137 + 7) % 1;
     // most of the wide ones have been collecting rain
     const water = f.water ? 1 : f.r > 0.8 && seed < 0.6 ? 0.55 : 0;
-    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
-      const a = (i / N * 2 - 1) * HOLE_REACH, b = (j / N * 2 - 1) * HOLE_REACH;
-      const u = f.u + a * f.r, z = f.z + b * f.r * sz;
-      pos.push(terrain.xAt(u, z), terrain.heightLocal(u, z) + 0.012, z);
+    const ru = HOLE_REACH * f.r, rz = ru * sz;
+    const patch = roadPatch(terrain, dz, cols, f.u - ru, f.u + ru, f.z - rz, f.z + rz);
+    for (let i = 0; i < patch.at.length; i += 2) {
+      const u = patch.at[i], z = patch.at[i + 1], a = (u - f.u) / f.r, b = (z - f.z) / (f.r * sz), k = i / 2 * 3;
+      pos.push(patch.pos[k], patch.pos[k + 1] + 0.012, patch.pos[k + 2]);
       uv.push(a * f.r / 1.3 + seed, b * f.r * sz / 1.3);
       // off the asphalt there is nothing to break
       local.push(a, b, Math.abs(u) + (unpaved(f.z) ? 100 : 0)); // +100: a hole in an earth road, no asphalt to show
       info.push(water + (f.painted ? 2 : 0), f.r, seed, terrain.heading(f.z));
     }
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
-      idx.push(a, c, b, b, c, d);
-    }
+    for (const i of patch.idx) idx.push(base + i);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
