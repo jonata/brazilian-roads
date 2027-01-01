@@ -140,10 +140,19 @@ export class Race {
     for (const o of extras) scene.add(o); // none on a route without people
     this.app.renderer.compile(scene, this.camera);
     for (const o of extras) scene.remove(o);
+    // the first picture sends every texture and mesh to the graphics card, which can take seconds:
+    // draw it behind the loading screen, and wait until the card is through with it
+    progress(0.95);
+    await frame();
+    for (let i = 0; i < 2; i++) {
+      this.render(0.016);
+      const gl = this.app.renderer.getContext();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      await frame();
+    }
     progress(1);
     this.state = 'countdown';
     this.countdown = 3.5;
-    this.audio.startEngine(def);
   }
 
   resize() {
@@ -420,6 +429,8 @@ export class Race {
     this.grass?.update(dt, this.camera.getWorldPosition(this._camPos ||= new THREE.Vector3()));
     if (this.post?.enabled) this.post.render(dt, speed, this.env.night, this.env.flash);
     else this.app.renderer.render(this.scene, this.camera);
+    // the engine is heard once the road has been seen
+    if (this.state !== 'loading' && !this.engineOn && (this.drawn = (this.drawn || 0) + 1) > 2) { this.engineOn = true; this.audio.startEngine(this.player.def); }
   }
 
   // Replay mode: drive the models from the recorded clip with the orbit camera.
