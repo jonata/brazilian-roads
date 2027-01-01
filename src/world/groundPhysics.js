@@ -2,7 +2,7 @@
 import { EDGE, WORLD_HALF, ROAD_HALF, RAIL, ROCK } from './terrain.js';
 import { PARAPET } from './caatinga.js';
 import { WALK } from './avenuePlan.js';
-import { groups, GROUP_GROUND } from '../vehicle/carPhysics.js';
+import { groups, GROUP_GROUND, GROUP_VEHICLE } from '../vehicle/carPhysics.js';
 
 export function roadColumns(step = 0.35) {
   const us = [];
@@ -87,6 +87,9 @@ export function buildGroundColliders(world, R, terrain, z0 = terrain.start, z1 =
   const chunk = 100;
   const body = world.createRigidBody(R.RigidBodyDesc.fixed());
   const g = groups(GROUP_GROUND, 0xffff);
+  // Walls and rails hold loose things only. Cars are kept in by glance.js: the seams between these
+  // boxes would catch a car sliding along them and stop it dead.
+  const walls = groups(GROUP_GROUND, 0xfffe & ~GROUP_VEHICLE);
   for (let z = z0; z < z1; z += chunk) {
     const ze = Math.min(z1, z + chunk);
     const road = sampleGrid(terrain, z, ze, 0.5, rs);
@@ -102,7 +105,7 @@ export function buildGroundColliders(world, R, terrain, z0 = terrain.start, z1 =
     const h = terrain.heading(c.z), u = side * PARAPET;
     colliders.push(world.createCollider(
       R.ColliderDesc.cuboid(0.14, 0.9, c.w / Math.cos(h)).setTranslation(terrain.xAt(u, c.z), terrain.heightLocal(u, c.z) + 0.6, c.z)
-        .setRotation({ x: 0, y: Math.sin(h / 2), z: 0, w: Math.cos(h / 2) }).setFriction(0.3).setCollisionGroups(g), body));
+        .setRotation({ x: 0, y: Math.sin(h / 2), z: 0, w: Math.cos(h / 2) }).setFriction(0.3).setCollisionGroups(walls), body));
   }
   // On a mountain road the rock and the guard rail do it, on either side of the asphalt. Low rails,
   // tall colliders: nobody goes over the edge.
@@ -114,7 +117,7 @@ export function buildGroundColliders(world, R, terrain, z0 = terrain.start, z1 =
       colliders.push(world.createCollider(
         R.ColliderDesc.cuboid(0.3, 4, 2.5 / Math.cos(h)).setTranslation(terrain.xAt(u, zm), y + 2.5, zm)
           .setRotation({ x: 0, y: Math.sin(h / 2), z: 0, w: Math.cos(h / 2) }).setFriction(0.2)
-          .setCollisionGroups(groups(GROUP_GROUND, 0xfffe)), body));
+          .setCollisionGroups(walls), body));
     }
   }
   // The forest is a wall already: it stops a car where its first trunks stand.
@@ -124,7 +127,7 @@ export function buildGroundColliders(world, R, terrain, z0 = terrain.start, z1 =
     colliders.push(world.createCollider(
       R.ColliderDesc.cuboid(0.4, 6, Math.hypot(b.x - a.x, 5) / 2 + 0.4).setTranslation(x, terrain.height(x, zm) + 3, zm)
         .setRotation({ x: 0, y: Math.sin(h / 2), z: 0, w: Math.cos(h / 2) })
-        .setCollisionGroups(groups(GROUP_GROUND, 0xfffe)), body));
+        .setCollisionGroups(walls), body));
   }
   // Invisible walls keep everyone near the road.
   else for (let z = z0; z < z1; z += 10) {
@@ -135,7 +138,7 @@ export function buildGroundColliders(world, R, terrain, z0 = terrain.start, z1 =
       colliders.push(world.createCollider(
         R.ColliderDesc.cuboid(0.5, 6, 5.6 / Math.cos(h)).setTranslation(terrain.xAt(u, zm), y + 3, zm)
           .setRotation({ x: 0, y: Math.sin(h / 2), z: 0, w: Math.cos(h / 2) })
-          .setCollisionGroups(groups(GROUP_GROUND, 0xfffe)), body));
+          .setCollisionGroups(walls), body));
     }
   }
   // finish line backstop and start backstop

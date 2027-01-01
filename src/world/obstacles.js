@@ -13,6 +13,7 @@ import { place } from './track.js';
 import { roadStrip } from './drape.js';
 import { ROAD_HALF, LANE_OFFSET, mulberry32 } from './terrain.js';
 import { groups, GROUP_OBSTACLE, GROUP_GROUND, GROUP_DEBRIS, groundClearance } from '../vehicle/carPhysics.js';
+import { GROUP_PROBE } from '../vehicle/glance.js';
 import { CarModel } from '../vehicle/carModel.js';
 import { VEHICLES } from '../data/vehicles.js';
 import { signTexture } from '../gfx/textures.js';
@@ -28,6 +29,7 @@ export class Obstacles {
     Object.assign(this, ctx); // scene, world, R, terrain, route, particles, audio, lang, race
     this.entities = [];
     this.byCollider = new Map();
+    this.shown = [];
     this.rnd = mulberry32(ctx.route.length * 13 + 5);
     this.body = this.world.createRigidBody(this.R.RigidBodyDesc.fixed());
   }
@@ -74,7 +76,7 @@ export class Obstacles {
   }
 
   collider(desc, info, body = this.body) {
-    const c = this.world.createCollider(desc.setCollisionGroups(groups(GROUP_OBSTACLE, 0xfffe)).setActiveEvents(this.R.ActiveEvents.COLLISION_EVENTS), body);
+    const c = this.world.createCollider(desc.setCollisionGroups(groups(GROUP_OBSTACLE, GROUP_DEBRIS | GROUP_PROBE)), body);
     this.byCollider.set(c.handle, info);
     return c;
   }
@@ -324,8 +326,12 @@ export class Obstacles {
     }
     e.timer -= dt;
     let speed = 0;
+    const verge = this.terrain.wTab ? ROAD_HALF + 0.8 : this.terrain.route.avenue ? 9.8 : 11; // no field to run to between rock and rail
+    if (e.hop > 0) { // out of the bumper's way
+      e.hop -= dt;
+      e.u = Math.max(-verge, Math.min(verge, e.u + e.hopTo * 5 * dt));
+    }
     if (e.fleeing) {
-      const verge = this.terrain.wTab ? ROAD_HALF + 0.8 : this.terrain.route.avenue ? 9.8 : 11; // no field to run to between rock and rail
       e.targetU = Math.sign(e.u || 1) * verge;
       speed = 2.2;
       if (Math.abs(e.u) > verge - 1) e.fleeing = false;
@@ -708,7 +714,12 @@ export class Obstacles {
   update(dt, t, ctx) {
     const pz = ctx.player.z;
     for (const e of this.entities) {
-      if (!e.built && e.z < pz + 260) { e.build(); e.built = true; }
+      if (!e.built && e.z < pz + 260) {
+        const n = this.scene.children.length;
+        e.build(); e.built = true;
+        // what stands at a place of its own (strips laid on the road have their place in the vertices)
+        for (const o of this.scene.children.slice(n)) if (o.position.lengthSq() > 0) this.shown.push(o);
+      }
       if (!e.built || !e.update) continue;
       if (Math.abs(e.z - pz) < 160 || e.zone) e.update(dt, t, ctx);
     }
@@ -720,11 +731,23 @@ export class Obstacles {
     }
   }
 
-  onHit(info, vehicle) {
+  // `side`: the side the vehicle passes on; the animal jumps the other way.
+  // People and rigged animals are never culled by the renderer (their bounds do not follow the
+  // skeleton), nor is their shadow: leave out what is far behind the camera or a dot ahead of it.
+  cull(z) {
+    for (const o of this.shown) {
+      const out = o.position.z < z - 60 || o.position.z > z + 240;
+      if (out === !!o.userData.culled) continue;
+      if (out) { o.userData.culled = true; o.userData.wasVisible = o.visible; o.visible = false; }
+      else { o.userData.culled = false; o.visible = o.userData.wasVisible; }
+    }
+  }
+
+  onHit(info, vehicle, side = 0) {
     if (info.entity && info.cat === 'animal') {
       const e = info.entity;
       if (e.sleeping) { e.hitAt = performance.now() / 1000; }
-      else e.fleeing = true;
+      else { e.fleeing = true; if (e.kind) { e.hop = 0.35; e.hopTo = -side || Math.sign(e.u) || 1; } }
     }
   }
 }

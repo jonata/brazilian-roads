@@ -6,6 +6,7 @@ import { Terrain, ROAD_HALF, mulberry32 } from '../src/world/terrain.js';
 import { planLayout } from '../src/world/layout.js';
 import { buildGroundColliders } from '../src/world/groundPhysics.js';
 import { CarPhysics } from '../src/vehicle/carPhysics.js';
+import { Glance } from '../src/vehicle/glance.js';
 import { VEHICLES } from '../src/data/vehicles.js';
 import { ROUTES } from '../src/data/routes.js';
 
@@ -38,11 +39,12 @@ for (const dir of [-1, 1]) {
   buildGroundColliders(world, R, t);
   for (const z0 of [150, 520, ...t.clearings.map(c => c.z)]) {
     const x = t.xAt(0, z0);
-    const phys = new CarPhysics(world, R, VEHICLES.find(v => v.id === 'gol'), { x, y: t.height(x, z0), z: z0 }, t.heading(z0) + dir * 1.2);
+    const phys = new CarPhysics(world, R, VEHICLES.find(v => v.id === 'gol'), { x, y: t.height(x, z0), z: z0 }, t.heading(z0) + dir * 1.2), glance = new Glance(phys, t);
     let far = 0;
     for (let i = 0; i < 60 * 9; i++) {
       phys.input.throttle = 1;
       phys.step(1 / 60);
+      glance.update(1 / 60, { infoOf: () => null });
       world.step();
       const q = phys.position(), u = t.toLocal(q.x, q.z).u, edge = t.forestEdge(Math.sign(u) || 1, q.z);
       far = Math.max(far, Math.abs(u) / edge);

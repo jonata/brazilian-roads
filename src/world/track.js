@@ -3,11 +3,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sampleGrid, roadColumns, terrainColumns, roadPatch, ROAD_CHUNK } from './groundPhysics.js';
 import { roadTexture, signTexture } from '../gfx/textures.js';
-import { scatter, scatterGLB, consolidate, mergePlain } from '../gfx/bake.js';
+import { scatter, scatterGLB, bakedModel, consolidate, mergePlain } from '../gfx/bake.js';
 import { asphaltMaps, photoSet, wettable, puddleMask, surfaceUniforms } from '../gfx/surfaces.js';
 import * as P from './props.js';
 import { naturalTree, araucaria } from './trees.js';
-import { FLORA, floraCard } from './flora.js';
+import { FLORA, floraCard, clearIpes } from './flora.js';
 import { houseKit, sobrado, streetKits } from './houses.js';
 import { buildCountryside } from './countryside.js';
 import { cropAt, groundTone, FENCE } from './farmland.js';
@@ -21,7 +21,8 @@ import { basilica } from './basilica.js';
 import { WALK, FACADE } from './avenuePlan.js';
 import { buildSertao } from './sertao.js';
 import { soilTone } from './caatinga.js';
-import { mound, moundTop, roadStrip } from './drape.js';
+import { mound, moundTop } from './drape.js';
+import { floodWater } from './flood.js';
 
 const BILLBOARDS = {
   pt: [
@@ -103,6 +104,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       shoulder[i * 3] = Math.max(0, Math.min(1, (reach - t) / 2.5)) * 0.95;
       const uu = tcols[i % tcols.length];
       if (route.avenue) shoulder[i * 3] = 0;
+      if (sand) shoulder[i * 3] *= 0.3; // white sand blows right up to the asphalt
       if (terrain.clearings && Math.abs(uu) > 11 && terrain.forestEdge(Math.sign(uu), zz) > 20) shoulder[i * 3] = 0.8; // cleared and burnt
       if (terrain.sertao) { tone.set(soilTone(terrain, uu, zz), i * 3); shoulder[i * 3] *= 0.6 * (1 - Math.min(1, terrain.creek(uu, zz) * 2)); }
       else if (tone) {
@@ -126,14 +128,8 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   bumpDecals(group, terrain);
   wearDecals(group, terrain, quality);
 
-  // ---- water: floods and fish potholes ----
-  const waterMat = new THREE.MeshPhysicalMaterial({ color: 0x4a4632, roughness: 0.02, metalness: 0, ior: 1.33, reflectivity: 0.6, transparent: true, opacity: 0.9, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.15, 0.15) });
-  for (const seg of terrain.segments.filter(s => s.type === 'flood')) {
-    const len = seg.z1 - seg.z0;
-    const zm = (seg.z0 + seg.z1) / 2;
-    seg.waterY = terrain.base(zm) - 0.08;
-    group.add(new THREE.Mesh(roadStrip(terrain, zm, len - 10, ROAD_HALF + 1.5, { y: seg.waterY, dz: 3, du: 5 }), waterMat));
-  }
+  // ---- water ----
+  for (const m of floodWater(terrain, asphalt.normal, sand)) group.add(m);
   // ---- scenery (instanced) ----
   // photo-card species (flora.js) where they fit the biome, imported or procedural models otherwise
   const sideKinds = {
@@ -386,12 +382,15 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       }
     }
     for (const [k, list] of Object.entries(rows)) { const [v, fl] = k.split('/').map(Number); scatterGLB(group, sobrado(v, fl), list, { shadows: quality.shadows > 0, chunk: 300, grounded: false }); }
+    const railing = bars => {
     const fence = new THREE.Group();
     const steel = { metalness: 0.6, roughness: 0.4 };
     for (const y of [0.15, 1.05]) { const r = P.box(0.05, 0.05, 2.4, 0xb8bcc0, steel); r.position.set(0, y, 0); fence.add(r); }
-    for (let k = 0; k <= 10; k++) { const b = P.box(0.02, 0.9, 0.02, 0xb8bcc0, steel); b.position.set(0, 0.6, -1.2 + k * 0.24); fence.add(b); }
-    for (const z of [-1.1, 1.1]) { const f = P.box(0.5, 0.04, 0.06, 0x8a8e92, steel); f.position.set(0, 0.02, z); fence.add(f); }
-    scatter(group, mergePlain(fence), barriers, { shadows: false });
+    for (let k = 0; k <= bars; k++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.9, bars > 5 ? 4 : 3, 1, true), P.mat(0xb8bcc0, steel)); b.position.set(0, 0.6, -1.2 + k * 2.4 / bars); fence.add(b); }
+    if (bars > 5) for (const z of [-1.1, 1.1]) { const f = P.box(0.5, 0.04, 0.06, 0x8a8e92, steel); f.position.set(0, 0.02, z); fence.add(f); }
+    return bakedModel(fence);
+    };
+    scatterGLB(group, railing(10), barriers, { shadows: false, grounded: false, chunk: 100, far: railing(5), lods: (group.userData.lods ||= []) });
     const trio = P.trioEletrico();
     place(trio, terrain, terrain.length * 0.5, ROAD_HALF + 8);
     group.add(trio);
@@ -425,6 +424,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       scatterGLB(group, card, spots, { height: 1.75, shadows: false });
     }
   }
+  clearIpes(group);
   consolidate(group, { chunk: quality.shadows > 1 ? 600 : 1200 });
   // on medium the sun's shadow pass draws only what moves (cars, people): scenery casting would
   // send the whole roadside through the scene a second time

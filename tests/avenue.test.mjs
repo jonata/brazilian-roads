@@ -7,6 +7,7 @@ import { planLayout } from '../src/world/layout.js';
 import { buildGroundColliders } from '../src/world/groundPhysics.js';
 import { planAvenue, avenueLamps, FACADE, WALK, KERB } from '../src/world/avenuePlan.js';
 import { CarPhysics } from '../src/vehicle/carPhysics.js';
+import { Glance } from '../src/vehicle/glance.js';
 import { VEHICLES } from '../src/data/vehicles.js';
 import { ROUTES } from '../src/data/routes.js';
 
@@ -49,10 +50,10 @@ for (const dir of [-1, 1]) {
   assert.equal(t.houses.length, 0, 'farmhouses on the avenue');
   buildGroundColliders(world, R, t);
   for (const z0 of [200, 640]) {
-    const x = t.xAt(0, z0), phys = new CarPhysics(world, R, VEHICLES.find(v => v.id === 'gol'), { x, y: t.height(x, z0), z: z0 }, t.heading(z0) + dir * 0.9);
+    const x = t.xAt(0, z0), phys = new CarPhysics(world, R, VEHICLES.find(v => v.id === 'gol'), { x, y: t.height(x, z0), z: z0 }, t.heading(z0) + dir * 0.9), glance = new Glance(phys, t);
     let far = 0;
     for (let i = 0; i < 60 * 8; i++) {
-      phys.input.throttle = 1; phys.step(1 / 60); world.step();
+      phys.input.throttle = 1; phys.step(1 / 60); glance.update(1 / 60, { infoOf: () => null }); world.step();
       const q = phys.position(); far = Math.max(far, Math.abs(t.toLocal(q.x, q.z).u));
     }
     assert.ok(far > KERB + 0.5, `the kerb stopped the car at ${far.toFixed(1)}`);

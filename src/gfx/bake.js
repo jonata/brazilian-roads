@@ -31,6 +31,12 @@ export function bakeGroup(group, filter = null) {
   return mergeGeometries(geos, false);
 }
 
+// The same baked copy as a model for scatterGLB, which splits it into culled chunks and can swap in
+// a simpler one far away.
+export function bakedModel(group, { smooth = false } = {}) {
+  return new THREE.Group().add(new THREE.Mesh(bakeGroup(group), smooth ? smoothMat : bakedMat));
+}
+
 export function scatter(scene, group, transforms, { shadows = true, smooth = false } = {}) {
   if (!transforms.length) return null;
   const geo = bakeGroup(group);

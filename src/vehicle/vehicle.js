@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CarPhysics, groups, GROUP_DEBRIS } from './carPhysics.js';
 import { CarModel } from './carModel.js';
+import { Glance } from './glance.js';
 import { HIT_LINES } from '../data/text.js';
 
 const CAT_MULT = { animal: 1.0, hard: 1.35, stall: 0.8, cone: 0.12, car: 0.7, debris: 0.25 };
@@ -18,6 +19,7 @@ export class Vehicle {
     this.model = new CarModel(def, { rand: Math.random });
     if (glb) { this.model.useGLB(glb); this.model.seatDriver(drivers, look); }
     game.scene.add(this.model.root);
+    this.glance = new Glance(this.phys, game.terrain);
     this.damage = 0;
     this.invoice = new Map();
     this.hitLog = [];
@@ -162,12 +164,18 @@ export class Vehicle {
     }
   }
 
-  onCollision(info, other) {
+  // Ran into something that does not push back (glance.js): the blow is felt, the car goes on.
+  onKnock(info, speed, side) {
+    this.onCollision(info, null, speed * 0.6);
+    this.game.obstacles.onHit(info, this, side);
+  }
+
+  onCollision(info, other, knock = 0) {
     if (this.collCooldown > 0) return;
     const lv = this.phys.body.linvel(), pv = this.phys.prevVel;
     const dv = Math.hypot(lv.x - pv.x, lv.y - pv.y, lv.z - pv.z);
     const rel = other ? Math.hypot(lv.x - other.x, lv.z - other.z) : Math.hypot(lv.x, lv.z);
-    const sev = Math.max(dv, rel * 0.6);
+    const sev = knock || Math.max(dv, rel * 0.6);
     const cat = info.cat;
     const raw = Math.max(0, sev - 1.2) * 1.5 * (CAT_MULT[cat] ?? 1);
     if (raw < 0.15) return;
@@ -233,6 +241,15 @@ export class Vehicle {
     this.phys.surfaceGrip = grip * (game.env?.grip ?? 1);
 
     const hits = this.phys.step(dt);
+    this.glance.update(dt, {
+      infoOf: h => game.obstacles.byCollider.get(h),
+      onKnock: (info, speed, side) => this.onKnock(info, speed, side),
+      onEdge: out => this.addDamage('scrape', 0.3 + out * 0.15, { point: this.wheelWorld(loc.u > 0 ? 0 : 1) }),
+    });
+    if (this.isPlayer && game.state === 'racing' && !this.finished && this.glance.isStuck(dt)) {
+      this.glance.rescue();
+      game.say(game.lang === 'en' ? 'Back on the road!' : 'De volta à pista!', this.headPos(), '#9fd3ff');
+    }
     this.processWheelHits(hits, dt);
 
     // scraping: chassis touching the ground

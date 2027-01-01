@@ -214,6 +214,33 @@ function glowTexture() {
   glowTex = new THREE.CanvasTexture(c);
   return glowTex;
 }
+// Headlamps drawn for a model that only has the glass over them: reflector bowl, fluted lens and an
+// amber indicator in the outer corner, laid flat over each lamp as seen from the front.
+let headlampMat;
+function paintHeadlamps(mesh, toBody) {
+  if (!headlampMat) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 192;
+    const x = c.getContext('2d');
+    let g = x.createLinearGradient(0, 0, 0, 192);
+    g.addColorStop(0, '#5d666e'); g.addColorStop(0.45, '#aeb7bd'); g.addColorStop(1, '#3c4349');
+    x.fillStyle = g; x.fillRect(0, 0, 256, 192);
+    g = x.createRadialGradient(104, 112, 4, 104, 112, 74);
+    g.addColorStop(0, '#fffdf2'); g.addColorStop(0.14, '#fff6d8'); g.addColorStop(0.2, '#6e777d'); g.addColorStop(0.55, '#e8eef1'); g.addColorStop(0.85, '#8d979e'); g.addColorStop(1, '#30363b');
+    x.fillStyle = g; x.beginPath(); x.arc(104, 112, 74, 0, 7); x.fill();
+    for (let i = 0; i < 256; i += 9) { x.fillStyle = i % 2 ? 'rgba(255,255,255,0.13)' : 'rgba(0,0,0,0.12)'; x.fillRect(i, 0, 3, 192); }
+    x.fillStyle = '#e2700a'; x.fillRect(188, 0, 68, 192); x.fillStyle = '#22272b'; x.fillRect(184, 0, 5, 192);
+    const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+    headlampMat = new THREE.MeshPhysicalMaterial({ name: 'lens_head', map, roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.2, side: THREE.DoubleSide });
+  }
+  const g = (mesh.geometry = mesh.geometry.clone()), pos = g.attributes.position, m = mesh.matrixWorld.clone().premultiply(toBody), at = [], lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+  for (let i = 0; i < pos.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m), p = [Math.abs(v.x), v.y]; // 0 at the grille, 1 at the wing
+    at.push(p); for (const k of [0, 1]) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); }
+  }
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(at.flatMap(p => p.map((v, k) => (v - lo[k]) / (hi[k] - lo[k]))), 2));
+  mesh.material = headlampMat;
+}
+
 function glow(lamp, k) {
   if (lamp.userData.broken || !lamp.material.isMeshBasicMaterial) { lamp.visible = false; return; }
   lamp.visible = k > 0;
@@ -654,6 +681,7 @@ export class CarModel {
     this.root.updateMatrixWorld(true);
     const ray = new THREE.Raycaster(), toBody = this.body.matrixWorld.clone().invert();
     const { wid: W, len: L } = this.d;
+    scene.traverse(o => { if (o.isMesh && o.material.name === 'lens_head') paintHeadlamps(o, toBody); });
     // lamp glass the model names (headlight_glass, Refletor, Lights...): its vertices in body space
     const glass = [];
     scene.traverse(o => {
@@ -731,11 +759,11 @@ export class CarModel {
     const src = library?.getObjectByName(name), headSrc = library?.getObjectByName(name + '_head');
     if (!this.glb || !seat || !src || !headSrc) return;
     this.root.updateMatrixWorld(true);
-    const [x, z] = seat, ray = new THREE.Raycaster(this.body.localToWorld(new THREE.Vector3(x, 5, z)), new THREE.Vector3(0, -1, 0));
+    const [x, z, low = 0] = seat, ray = new THREE.Raycaster(this.body.localToWorld(new THREE.Vector3(x, 5, z)), new THREE.Vector3(0, -1, 0));
     const model = this.body.children.find(o => o.userData.wheels !== undefined);
     const roof = ray.intersectObject(model, true).find(h => h.object.visible);
     if (!roof) return;
-    const top = roof.point.applyMatrix4(this.body.matrixWorld.clone().invert()).y - 0.08;
+    const top = roof.point.applyMatrix4(this.body.matrixWorld.clone().invert()).y - 0.08 - low;
     const who = new THREE.Group(), body = src.clone(), head = new THREE.Group(), face = headSrc.clone(), at = new THREE.Vector3(...headSrc.userData.at);
     head.position.copy(at); face.position.sub(at); head.add(face); // turns about the neck
     who.add(body, head);

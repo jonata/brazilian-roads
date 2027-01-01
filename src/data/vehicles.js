@@ -3,7 +3,7 @@
 // grip (motorcycles): the right handlebar grip on the imported model, body space [x, y, z] in metres.
 // foot: where the right ankle rests. stand: the model's lowered stand, [z from, z to, below y], removed.
 // seat (cars): where the driver's hips are on the imported model, body space [x, z]; the height comes
-// from the roof. seats: for a model that ships with an empty cab, true (front pair) or 'all' (rear bench
+// from the roof, less a third number where the roof is thick or the windows are low. seats: for a model that ships with an empty cab, true (front pair) or 'all' (rear bench
 // and parcel shelf too).
 // plate: number plate text, and how high it hangs at the back and, on cars, at the front (metres above
 // ground; [height, metres to the left] when it is off centre). lamps: where the lamps are, [metres from the middle, above ground], when the model's
@@ -21,7 +21,7 @@ export const VEHICLES = [
   { id: 'golrebaixado', name: 'Gol rebaixado', short: 'Gol rebaixado', kind: 'car', lamps: { front: [0.47, 0.58] }, seat: [0.34, -0.1], plate: ['BXO-0001', 0.47, 0.45], shape: 'hatch', lowered: true,
     color: 0x111111, durability: 4, suspension: 2, handling: 7, speed: 7, clearance: 1, repairBase: 12000, mass: 950,
     tag: { pt: 'Raspa até em faixa de pedestre.', en: 'Scrapes even on zebra crossings.' } },
-  { id: 'fusca', name: 'Fusca', short: 'Fusca', kind: 'car', lamps: { rear: [0.5, 0.63] }, seat: [0.3, -0.1], plate: ['FUS-1968', 0.71, 0.4], shape: 'beetle', color: 0x3d7fc4,
+  { id: 'fusca', name: 'Fusca', short: 'Fusca', kind: 'car', lamps: { rear: [0.5, 0.63] }, seat: [0.3, -0.1, 0.06], plate: ['FUS-1968', 0.71, 0.4], shape: 'beetle', color: 0x3d7fc4,
     durability: 6, suspension: 6, handling: 4, speed: 3, clearance: 7, repairBase: 6000, mass: 820,
     tag: { pt: 'Motor a ar. Barulho de liquidificador.', en: 'Air-cooled. Sounds like a blender.' } },
   { id: 'celta', name: 'Chevrolet Celta', short: 'Celta', kind: 'car', lamps: { front: [0.48, 0.55], rear: [0.63, 0.88] }, seat: [0.36, -0.05], plate: ['CEL-2006', 0.42, 0.4], shape: 'hatch', color: 0x9aa3ad,
@@ -30,7 +30,7 @@ export const VEHICLES = [
   { id: 'palio', name: 'Fiat Palio', short: 'Palio', kind: 'car', lamps: { front: [0.48, 0.55], rear: [0.63, 0.88] }, seat: [0.36, -0.05], plate: ['PAL-1997', 0.42, 0.4], shape: 'hatch', color: 0x2e8b57,
     durability: 5, suspension: 5, handling: 5, speed: 6, clearance: 5, repairBase: 8500, mass: 950,
     tag: { pt: 'Primo do Uno, mas sem a escada.', en: 'Cousin of the Uno, minus the ladder.' } },
-  { id: 'kombi', name: 'VW Kombi', short: 'Kombi', kind: 'car', seat: [0.42, 1.0], plate: ['KMB-1962', 0.69, 0.46], seats: true, shape: 'van', color: 0xf2f2f2, color2: 0x2b9b8e,
+  { id: 'kombi', name: 'VW Kombi', short: 'Kombi', kind: 'car', seat: [0.42, 1.0, 0.2], plate: ['KMB-1962', 0.69, 0.46], seats: true, shape: 'van', color: 0xf2f2f2, color2: 0x2b9b8e,
     durability: 6, suspension: 4, handling: 2, speed: 3, clearance: 6, repairBase: 15000, mass: 1200,
     tag: { pt: 'Faz curva por fé.', en: 'Turns by faith alone.' } },
   { id: 'hb20', name: 'Hyundai HB20', short: 'HB20', kind: 'car', seat: [0.36, 0.05], plate: ['APP4H20', 0.48, 0.38], shape: 'hatch', color: 0x1f4fa0,

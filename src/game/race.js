@@ -265,6 +265,9 @@ export class Race {
         const a = v1.phys.body.linvel(), b = v2.phys.body.linvel();
         v1.onCollision({ cat: 'car' }, b);
         v2.onCollision({ cat: 'car' }, a);
+        // whoever ran into the other turns out from behind it
+        const [back, front] = v1.z < v2.z ? [v1, v2] : [v2, v1];
+        if (front.z - back.z > front.phys.dims.len * 0.4) back.glance.pass({ u0: front.u - front.glance.half, u1: front.u + front.glance.half, z1: front.z + front.phys.dims.len / 2 });
         if (v1.isPlayer || v2.isPlayer) this.audio.honk(false, (v1.isPlayer ? v2 : v1).def.kind === 'moto');
         return;
       }
@@ -361,7 +364,7 @@ export class Race {
     const tmp = (this._tmpP ||= new THREE.Vector3());
     for (const e of this.obstacles.entities) {
       const root = e.person?.c?.root || e.c?.root || (e.kind && e.mesh);
-      if (!root || !root.parent) continue;
+      if (!root || !root.parent || root.userData.culled) continue;
       root.getWorldPosition(tmp).y += 0.9;
       const k = THREE.MathUtils.clamp(tmp.clone().sub(cam).dot(seg) / len2, 0, 1);
       // in the way, or right under the camera, where it would fill a corner of the screen
@@ -412,6 +415,7 @@ export class Race {
 
   render(dt) {
     const speed = Math.abs(this.player?.speed || 0);
+    this.obstacles?.cull(this.camera.position.z);
     this.nightLights?.update(dt, this.camera, this.vehicles, surfaceUniforms.uWet.value);
     this.grass?.update(dt, this.camera.getWorldPosition(this._camPos ||= new THREE.Vector3()));
     if (this.post?.enabled) this.post.render(dt, speed, this.env.night, this.env.flash);

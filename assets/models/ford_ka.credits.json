@@ -3,5 +3,28 @@
   "url": "https://sketchfab.com/3d-models/f0aa29d54c2a4a08822eaf4703dcbbf7",
   "license": "CC BY 4.0",
   "title": "Ford KA",
-  "yaw": 180
+  "yaw": 180,
+  "finish": [
+    {
+      "match": "^Glass$",
+      "box": [
+        1.4,
+        -0.1,
+        -0.7,
+        1.75,
+        0.25,
+        0.7
+      ],
+      "name": "lens_head",
+      "color": [
+        0.8,
+        0.8,
+        0.8
+      ],
+      "alpha": 1,
+      "rough": 0.08,
+      "metal": 0,
+      "plain": true
+    }
+  ]
 }

@@ -187,9 +187,23 @@ export class Terrain {
   // Every placement goes through here so the road keeps its width in bends.
   xAt(u, z) { return this.cx(z) + u / Math.cos(this.heading(z)); }
 
-  base(z) {
+  hill(z) {
     let y = 0;
     for (const h of this.hills) y += h.a * Math.sin(z * h.f + h.p);
+    return y;
+  }
+
+  // How far into a flooded stretch: 0 on dry road, 1 from 8 m inside either end.
+  sunk(seg, z) { return smooth(seg.z0, seg.z0 + 8, z) * (1 - smooth(seg.z1 - 8, seg.z1, z)); }
+
+  floodLevel(seg) { return this.hill((seg.z0 + seg.z1) / 2) - 0.08; }
+
+  base(z) {
+    let y = this.hill(z);
+    // still water lies level: so does the road under it, easing back to its slope on either side
+    for (const s of this.segments) if (s.type === 'flood' && z > s.z0 - 30 && z < s.z1 + 30) {
+      y += (this.hill((s.z0 + s.z1) / 2) - y) * smooth(s.z0 - 30, s.z0, z) * (1 - smooth(s.z1, s.z1 + 30, z));
+    }
     if (!this.route.mountain) return y;
     const s = Math.max(0, this.arc(z) - 60); // a level grid, then downhill all the way
     return y - (s * s / (s + 40)) * this.route.mountain.grade;
@@ -227,6 +241,8 @@ export class Terrain {
         else y += m * (9 * smooth(RAIL + 0.6, 9, t) + Math.max(0, t - 9) * 0.8);
         y -= (1 - Math.abs(m)) * Math.max(0, t - 11) * 0.45; // the spur outside a bend falls away too
       }
+      const low = this.segmentAt(z);
+      if (low?.type === 'flood') y -= this.sunk(low, z) * 0.45 * (1 - smooth(4, 10, t)); // the hollow is wider than the road
       if (this.creeks) y -= this.creek(u, z);
       return this.pads.length ? this.level(u, z, y) : y;
     }
@@ -249,7 +265,7 @@ export class Terrain {
       const fade = smooth(seg.z0, seg.z0 + 8, z) * (1 - smooth(seg.z1 - 8, seg.z1, z));
       if (seg.type === 'dirt') y += fade * (vnoise(u * 0.9, z * 0.7) * 0.07 + vnoise(u * 0.3, z * 0.25) * 0.08);
       if (seg.type === 'mud') y += fade * (-0.12 + vnoise(u * 1.2, z * 0.5) * 0.05 - 0.07 * Math.exp(-((au - LANE_OFFSET) ** 2) / 0.3));
-      if (seg.type === 'flood') y -= fade * 0.45;
+      if (seg.type === 'flood') y -= this.sunk(seg, z) * 0.45;
     }
     const list = this.bucket.get(Math.floor(z / 10));
     if (list) {

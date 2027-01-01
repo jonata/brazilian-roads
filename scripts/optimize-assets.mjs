@@ -139,6 +139,7 @@ const finish = list => doc => {
       if (f.rough !== undefined) m.setRoughnessFactor(f.rough);
       if (f.metal !== undefined) m.setMetallicFactor(f.metal);
       if (f.both) m.setDoubleSided(true);
+      if (f.plain) m.setBaseColorTexture(null);
       if (f.name) m.setName(f.name);
       return m;
     };

@@ -98,7 +98,11 @@ function atlasMaterial() {
   // both faces of a card are lit as if facing up: double-sided materials flip the normal on back
   // faces, which turned one plane of every tree black
   mat.onBeforeCompile = sh => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);')
+      // a card seen along its edge is a sliver floating in the air: the one across it does the work
+      .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+        float edgeOn = abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition)));
+        if (edgeOn < 0.13 + 0.12 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;`);
   };
   mat.customProgramCacheKey = () => 'flora-card';
   return (atlas = mat);
@@ -137,4 +141,30 @@ export function floraCard(kind) {
   group.add(new THREE.Mesh(geo, mat));
   cache.set(kind, group);
   return group;
+}
+
+// A yellow ipê whose crown stands inside a green one shows through it as loose strips: the cards
+// cut each other. Takes the green trees that close to an ipê out of a built landscape.
+export function clearIpes(group) {
+  const big = ['mango', 'cerrado', 'bamboo', 'euca', 'taquara', 'juazeiro'].filter(k => cache.has(k)), m = new THREE.Matrix4();
+  const radius = (kind, sx) => 0.42 * sx * FLORA[kind].aspect;
+  const each = (kind, fn) => {
+    const geo = cache.get(kind)?.children[0].geometry;
+    for (const o of group.children) if (o.isInstancedMesh && o.geometry === geo) for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, m);
+      const e = m.elements;
+      fn(o, i, e[12], e[14], radius(kind, Math.hypot(e[0], e[1], e[2])));
+    }
+  };
+  const ipes = [], cut = new Map();
+  each('ipe', (o, i, x, z, r) => ipes.push({ x, z, r }));
+  for (const k of big) each(k, (o, i, x, z, r) => {
+    if (ipes.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.r + r) ** 2)) cut.set(o, [...(cut.get(o) || []), i]);
+  });
+  let n = 0;
+  for (const [o, list] of cut) for (const i of list.reverse()) { // the last one takes the free place
+    o.getMatrixAt(o.count - 1, m); o.setMatrixAt(i, m); o.count--; n++;
+  }
+  for (const o of cut.keys()) if (!o.count) group.remove(o);
+  return n;
 }

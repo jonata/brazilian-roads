@@ -21,24 +21,59 @@ function runs(terrain, test, dz = 1) {
 
 // ---- rock ----
 const rockMats = {};
-// `smooth`: weathered round instead of split along its faces.
-export function rockMaterial(smooth = false) {
-  if (rockMats[smooth]) return rockMats[smooth];
+// `smooth`: weathered round instead of split along its faces. `cut`: a face blasted for a road, with
+// its beds of stone and the half-round marks of the drill (needs uv in units of CUT metres).
+const CUT = 3.4;
+export function rockMaterial(smooth = false, cut = false) {
+  const kind = cut ? 'cut' : smooth;
+  if (rockMats[kind]) return rockMats[kind];
   // the stony laterite scan, read as grey: its relief and grain, the colour comes from the vertices
   const scan = photoSet('laterite');
-  const rockMat = (rockMats[smooth] = new THREE.MeshStandardMaterial({ map: scan.map, normalMap: scan.normal, normalScale: new THREE.Vector2(1.6, 1.6), vertexColors: true, roughness: 0.95, flatShading: !smooth, envMapIntensity: 0.6, side: THREE.DoubleSide }));
+  const rockMat = (rockMats[kind] = new THREE.MeshStandardMaterial({ map: scan.map, normalMap: scan.normal, normalScale: new THREE.Vector2(1.6, 1.6), vertexColors: true, roughness: 0.95, flatShading: !smooth && !cut, envMapIntensity: 0.6, side: THREE.DoubleSide }));
   rockMat.onBeforeCompile = sh => {
     sh.uniforms.uWet = surfaceUniforms.uWet;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uWet;')
+      .replace('#include <common>', `#include <common>
+        uniform float uWet;
+        ${cut ? `
+        float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+        float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float lump(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        // relief of the cut in metres, x across and y up; .y of the result is its shade
+        vec2 cutFace(vec2 p) {
+          // beds of uneven thickness that dip a little, parted only here and there
+          float y = p.y - 0.07 * p.x + 1.5 * lump(p * vec2(0.13, 0.2)) + 0.35 * lump(p * vec2(0.6, 0.5));
+          float bed = y / 2.1 + 0.3 * sin(y * 1.1), id = floor(bed), k = fract(bed);
+          float open = smoothstep(0.45, 0.7, lump(p * vec2(0.28, 0.7) + 17.0)), joint = mix(1.0, smoothstep(0.0, 0.05, k) * smoothstep(1.0, 0.96, k), open);
+          // broken blocks: the folds of the noise are the arrises
+          float a = abs(lump(p * vec2(0.55, 0.8)) - 0.5) * 2.0, b = abs(lump(p * vec2(1.5, 2.1) + 5.0) - 0.5) * 2.0;
+          // half of the drill's holes, where the face split along them
+          float n = floor(p.x / 1.3), c = (fract(p.x / 1.3) - 0.3 - 0.4 * hash1(n)) / 0.06;
+          float bore = smoothstep(0.55, 0.62, lump(vec2(n * 7.3, p.y * 0.35))) * max(0.0, 1.0 - c * c);
+          return vec2(0.06 * joint + 0.18 * a + 0.07 * b - 0.05 * bore, mix(0.55, 1.0, joint) * (0.82 + 0.18 * smoothstep(0.0, 0.3, a)) * (0.84 + 0.16 * smoothstep(0.0, 0.3, b)) * (1.0 - 0.25 * bore) * (0.86 + 0.28 * hash1(id + 2.0)));
+        }` : ''}`)
       .replace('#include <map_fragment>', `{
         float fine = dot(texture2D(map, vMapUv).rgb, vec3(0.299, 0.587, 0.114));
         float broad = dot(texture2D(map, vMapUv * 0.23 + 0.31).rgb, vec3(0.299, 0.587, 0.114));
         diffuseColor.rgb *= clamp((fine * 0.6 + broad * 0.4) / 0.052, 0.3, 2.4);
+        ${cut ? `diffuseColor.rgb *= cutFace(vMapUv * ${CUT.toFixed(1)}).y;` : ''}
       }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        ${cut ? `{
+          vec2 at = vMapUv * ${CUT.toFixed(1)};
+          float near = 1.0 - smoothstep(0.03, 0.16, fwidth(at.y)), h = cutFace(at).x; // too far to tell: would only shimmer
+          // measured a pixel away each way: differences between neighbours would show as dots
+          float hx = (cutFace(at + dFdx(at)).x - h) * near, hy = (cutFace(at + dFdy(at)).x - h) * near;
+          vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
+          float det = dot(sx, r1);
+          normal = normalize(abs(det) * normal - 0.8 * sign(det) * (hx * r1 + hy * r2));
+        }` : ''}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\ndiffuseColor.rgb *= 1.0 - uWet * 0.4;\nroughnessFactor = mix(roughnessFactor, 0.35, uWet * 0.7);');
   };
-  rockMat.customProgramCacheKey = () => 'serra-rock';
+  rockMat.customProgramCacheKey = () => 'serra-rock' + kind;
   return rockMat;
 }
 
@@ -47,8 +82,9 @@ export function rockMaterial(smooth = false) {
 export function relief(s, y) {
   const ledge = y / 3.1 + vnoise(s * 0.05, 1.3) * 0.7, k = ledge - Math.floor(ledge);
   // each flow stands a little proud towards its top, then steps back in a shelf: nothing overhangs
-  return 0.9 * vnoise(s * 0.09, y * 0.07) + 0.75 * vnoise(s * 0.33 + 9, y * 0.12) + 0.5 * vnoise(s * 0.95, y * 0.45 + 4) + 0.3 * vnoise(s * 2.1 + 5, y * 1.3)
-    + 0.9 * (k < 0.7 ? 0.05 + k * 0.4 : 0.33 - (k - 0.7) * 0.93);
+  // nothing finer than the mesh can carry: the small breaks are drawn by the material
+  return 1.1 * vnoise(s * 0.09, y * 0.07) + 0.7 * vnoise(s * 0.24 + 9, y * 0.12) + 0.25 * vnoise(s * 0.45, y * 0.3 + 4)
+    + 0.75 * (k < 0.7 ? 0.05 + k * 0.4 : 0.33 - (k - 0.7) * 0.93);
 }
 
 // Position (u, y above the road edge) of the face at height fraction v, for the wall's side.
@@ -75,7 +111,7 @@ export function rockWall(terrain, quality) {
           const u = r > ROWS ? f.u + side * 3 : f.u;
           const y = r === 0 || r > ROWS ? Math.min(r ? f.y - 1.2 : -0.7, terrain.heightLocal(u, z) - y0 - 0.7) : f.y;
           pos.push(terrain.xAt(u, z), y0 + y, z);
-          uv.push(s / 3.4, y / 3.4);
+          uv.push(s / CUT, y / CUT);
           const streak = vnoise(s * 0.8, y * 0.06 + 3), patch = vnoise(s * 0.16, y * 0.35 + 11);
           c.copy(basalt).lerp(dark, Math.max(0, streak) * 0.75).lerp(rust, Math.max(0, patch - 0.25) * 0.8);
           // moss in clumps: thick under the lip and at the foot, on the shelves in between
@@ -96,7 +132,7 @@ export function rockWall(terrain, quality) {
       g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       g.setIndex(idx);
       g.computeVertexNormals();
-      const m = new THREE.Mesh(g, rockMaterial());
+      const m = new THREE.Mesh(g, rockMaterial(false, true));
       m.receiveShadow = true;
       m.castShadow = quality.shadows > 1;
       meshes.push(m);

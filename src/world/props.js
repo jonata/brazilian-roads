@@ -212,8 +212,9 @@ export function donkey() {
 }
 // Rounded animals (no boxes): an ellipsoid body, a head with a muzzle, capsule legs on pivots the
 // obstacle code swings, and the same userData (head, legs, tail) as the boxy quadruped.
+let coarse = false; // building a copy for the distance
 function blob(rx, ry, rz, color, opts) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), mat(color, { roughness: 0.95, flatShading: false, ...opts }));
+  const m = new THREE.Mesh(coarse ? new THREE.SphereGeometry(1, 8, 5) : new THREE.SphereGeometry(1, 18, 12), mat(color, { roughness: 0.95, flatShading: false, ...opts }));
   m.scale.set(rx, ry, rz);
   m.castShadow = true;
   return m;
@@ -236,7 +237,7 @@ function softQuad({ body, color, belly = color, head, muzzle, legLen, legR, legC
   for (const [x, z] of [[bw / 2 - legR * 1.4, bl / 2 - 0.14], [-bw / 2 + legR * 1.4, bl / 2 - 0.14], [bw / 2 - legR * 1.4, -bl / 2 + 0.14], [-bw / 2 + legR * 1.4, -bl / 2 + 0.14]]) {
     const pivot = new THREE.Group();
     at(pivot, x, legLen + 0.06, z, g);
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(legR, legLen - legR, 4, 8), mat(legColor, { roughness: 0.95, flatShading: false }));
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(legR, legLen - legR, coarse ? 1 : 4, coarse ? 4 : 8), mat(legColor, { roughness: 0.95, flatShading: false }));
     leg.position.y = -legLen / 2; leg.castShadow = true;
     pivot.add(leg);
     legs.push(pivot);
@@ -245,12 +246,14 @@ function softQuad({ body, color, belly = color, head, muzzle, legLen, legR, legC
   return g;
 }
 
-export function goat() {
+// `far`: the same animal in a seventh of the triangles.
+export function goat({ far = false } = {}) {
+  coarse = far;
   const g = softQuad({ body: [0.36, 0.42, 0.78], color: 0xe9e2d4, belly: 0xd8cdb8, head: [0.2, 0.24, 0.32], muzzle: [0.13, 0.13, 0.16], legLen: 0.46, legR: 0.045, legColor: 0x6b5a48 });
   const h = g.userData.head;
   h.position.y += 0.18; // goats hold their heads up
   for (const sx of [-1, 1]) {
-    const horn = at(new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.022, 6, 10, Math.PI * 0.9), mat(0x4a4038, { roughness: 0.7 })), sx * 0.06, 0.12, -0.02, h);
+    const horn = at(new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.022, far ? 3 : 6, far ? 4 : 10, Math.PI * 0.9), mat(0x4a4038, { roughness: 0.7 })), sx * 0.06, 0.12, -0.02, h);
     horn.rotation.set(0, Math.PI / 2, -0.4);
     const ear = at(blob(0.07, 0.025, 0.035, 0xd8cdb8), sx * 0.13, 0.05, 0.02, h);
     ear.rotation.z = sx * -0.5;
@@ -259,6 +262,7 @@ export function goat() {
   const tail = at(blob(0.03, 0.08, 0.03, 0xe9e2d4), 0, 0.46 + 0.42 * 0.7, -0.4, g);
   tail.rotation.x = -0.6;
   g.userData.tail = tail;
+  coarse = false;
   return g;
 }
 export function capybara() {

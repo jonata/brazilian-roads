@@ -62,7 +62,7 @@ for (const look of ['player', ...AI_DRIVERS.filter(a => cars.some(c => c.id === 
   if (body && head) { const n = triangles([...body.getMesh().listPrimitives(), ...head.getMesh().listPrimitives()]); check(n <= 3100, `driver "${look}": ${n | 0} triangles <= 3100`); }
 }
 for (const c of cars) {
-  check(c.seat?.length === 2 && c.seat[0] > 0, `${c.id}: the driver sits on the left`);
+  check(c.seat?.length >= 2 && c.seat[0] > 0, `${c.id}: the driver sits on the left`);
   check(/^[A-Z]{3}(-\d{4}|\d[A-Z]\d{2})$/.test(c.plate?.[0] || ''), `${c.id}: Brazilian plate ${c.plate?.[0]}`);
 }
 for (const m of VEHICLES.filter(v => v.kind === 'moto')) check(/^[A-Z]{3}-\d{4}$/.test(m.plate?.[0] || ''), `${m.id}: Brazilian plate ${m.plate?.[0]}`);
