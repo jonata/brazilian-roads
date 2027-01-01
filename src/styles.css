@@ -221,7 +221,7 @@ button.big { background: var(--yellow); font-size: 30px; padding: 12px 34px; }
 .floater { position: absolute; left: 0; top: 0; font-family: var(--display); font-size: clamp(20px, 3vw, 32px); white-space: nowrap; text-shadow: 0 3px 0 #000, 0 0 8px #000; will-change: transform; }
 /* people talking: comic speech bubble, tail pointing down at the speaker */
 /* damage and penalty pop-ups sit on a dark pill so they read over grass and sky */
-.floater:not(.bubble) { background: #0b1118c8; border: 2px solid #000; border-radius: 10px; padding: 2px 10px; }
+.floater:not(.bubble) { background: #0b1118c8; border: 2px solid #000; border-radius: 10px; padding: 2px 10px; font-size: clamp(16px, 1.9vw, 24px); text-shadow: 0 2px 0 #000; }
 .floater.bubble { font-family: var(--text); font-weight: 900; font-size: clamp(13px, 1.6vw, 18px); text-shadow: none; background: #fffdf4; border: 3px solid var(--ink); border-radius: 16px; padding: 6px 12px; box-shadow: 0 4px 0 var(--ink); max-width: 260px; white-space: normal; text-align: center; }
 .floater.bubble::after { content: ''; position: absolute; left: 50%; bottom: -13px; width: 16px; height: 16px; background: #fffdf4; border-right: 3px solid var(--ink); border-bottom: 3px solid var(--ink); transform: translateX(-50%) rotate(45deg); }
 

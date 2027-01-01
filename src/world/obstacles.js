@@ -422,7 +422,8 @@ export class Obstacles {
 
   buildET(e, s) {
     const mesh = P.et();
-    const p = { c: { root: mesh, update() {}, play() {} }, u: s.side * (ROAD_HALF + 1.5), z: s.z, dodge: 0, wander: 0.7, phase: this.rnd() * 10, et: true, base: 'idle' };
+    let clock = this.rnd() * 9;
+    const p = { c: { root: mesh, update(dt) { mesh.userData.rock(clock += dt); }, play() {} }, u: s.side * (ROAD_HALF + 1.5), z: s.z, dodge: 0, wander: 0.7, phase: this.rnd() * 10, et: true, base: 'idle' };
     e.person = p;
     this.scene.add(mesh);
     this.placePerson(p);
@@ -592,6 +593,11 @@ export class Obstacles {
     e.kind = 'blitz';
     const car = this.policeCarModel() || P.policeCar();
     this.addStatic(car, s.z + 6, ROAD_HALF + 2, 0.3);
+    // all four wheels on the ground, whatever the slope and the camber of the verge
+    const t = this.terrain, yaw = car.rotation.y, lie = (dx, dz) => t.height(car.position.x + Math.sin(yaw) * dz + Math.cos(yaw) * dx, car.position.z + Math.cos(yaw) * dz - Math.sin(yaw) * dx);
+    const f = lie(0, 1.2), b = lie(0, -1.2), l = lie(0.7, 0), r = lie(-0.7, 0);
+    car.rotation.set(-Math.atan2(f - b, 2.4), yaw, Math.atan2(l - r, 1.4), 'YXZ');
+    car.position.y = Math.max((f + b) / 2, (l + r) / 2);
     e.lights = car.userData.lights;
     e.cops = [];
     for (let i = 0; i < 2; i++) {

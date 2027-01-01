@@ -797,6 +797,12 @@ export class CarModel {
         this.addDent(p, 0.55 + this.rand() * 0.4, true);
       }
     }
+    if (this.def.kind !== 'moto') {
+      // a tired spring: the car leans on one corner; and the front plate hangs by one screw
+      this.body.rotation.z = -0.055 * THREE.MathUtils.smoothstep(k, 0.35, 0.9);
+      this.body.rotation.x = 0.022 * THREE.MathUtils.smoothstep(k, 0.35, 0.9);
+      if (k > 0.4) this.dropPlate();
+    }
     const dirt = new THREE.Color(0.32, 0.27, 0.21);
     for (const w of this.wearMats) {
       w.m.color.copy(w.color).multiplyScalar(1 - 0.3 * k).lerp(dirt, 0.28 * k);
@@ -851,7 +857,8 @@ export class CarModel {
   // primer, scratches and rust. Real hits replace the filler dents setWear adds for the damage level.
   setupDents(scene) {
     this.dents = [];
-    const U = (this.dentU = { uDents: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uWear: { value: 0 } });
+    const U = (this.dentU = { uDents: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uWear: { value: 0 }, uNose: { value: this.d.len / 2 }, uSmashed: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) } });
+    this.crackGlass(scene);
     this.root.updateMatrixWorld(true);
     const toBody = this.body.matrixWorld.clone().invert();
     scene.traverse(o => {
@@ -863,7 +870,7 @@ export class CarModel {
         Object.assign(sh.uniforms, u);
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', `#include <common>
-            uniform vec4 uDents[8]; uniform mat4 uObjToBody, uBodyToObj; uniform float uWear;
+            uniform vec4 uDents[8]; uniform mat4 uObjToBody, uBodyToObj; uniform float uWear, uNose;
             varying vec3 vBp; varying float vDent;
             float dHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
             float dNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -885,16 +892,17 @@ export class CarModel {
                 gPush += normalize(vec3(-d.x, -0.15, -d.z * 0.5)) * f * d.w;
               }
               gDent = min(gDent, 1.2);
-              gPush *= 0.17 * fold * smoothstep(-0.45, -0.1, bp.y) / max(1.0, length(gPush)); // wheels keep their place
+              // the ends fold up, the doors less: somebody sits behind them
+              gPush *= mix(0.1, 0.25, smoothstep(0.35, 0.65, abs(bp.z) / uNose)) * fold * smoothstep(-0.45, -0.1, bp.y) / max(1.0, length(gPush)); // wheels keep their place
               vec3 crumple = vec3(dNoise(bp * 5.0), dNoise(bp * 6.3 + 3.1), dNoise(bp * 5.7 + 7.7)) - 0.5;
-              objectNormal = normalize(objectNormal + normalize(mat3(uBodyToObj) * (crumple + 1e-4)) * length(crumple) * gDent * 1.5);
+              objectNormal = normalize(objectNormal + normalize(mat3(uBodyToObj) * (crumple + 1e-4)) * length(crumple) * gDent * 2.1);
               vDent = gDent;
             }`)
           .replace('#include <begin_vertex>', `#include <begin_vertex>
             transformed += mat3(uBodyToObj) * gPush;`);
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>
-            uniform float uWear; varying vec3 vBp; varying float vDent;
+            uniform float uWear, uNose; uniform vec4 uSmashed[4]; varying vec3 vBp; varying float vDent;
             float fHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
             float fNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
               return mix(mix(fHash(i), fHash(i + vec2(1, 0)), f.x), mix(fHash(i + vec2(0, 1)), fHash(i + vec2(1, 1)), f.x), f.y); }
@@ -906,7 +914,7 @@ export class CarModel {
               // paint gone along the folds of the blow, down to primer and then rust: broken
               // streaks that follow the noise's ridges, not a disc around the impact
               float ridge = 1.0 - abs(fNoise(vBp.zy * vec2(3.0, 7.0) + vBp.x * 4.0) * 2.0 - 1.0);
-              float strip = smoothstep(0.62, 0.8, ridge * (0.55 + patchN * 0.5) * smoothstep(0.2, 0.75, vDent) * 1.35);
+              float strip = smoothstep(0.5, 0.7, ridge * (0.55 + patchN * 0.5) * smoothstep(0.2, 0.75, vDent) * 1.35);
               vec3 primer = mix(vec3(0.3, 0.3, 0.29), vec3(0.24, 0.11, 0.05), smoothstep(0.4, 0.65, patchN));
               float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
               float painted = smoothstep(0.004, 0.02, lum); // rubber and black trim have no paint to lose
@@ -917,6 +925,16 @@ export class CarModel {
               float line = abs(fract(across) - 0.5), w = max(0.03, fwidth(across));
               float scratch = (1.0 - smoothstep(0.0, w, line)) * (0.03 / w) * smoothstep(0.5, 0.7, fNoise(vec2(vBp.z * 1.7 + 4.0, floor(across) * 3.7))) * smoothstep(0.08, 0.3, vDent);
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.59, 0.56), scratch * 0.6 * painted);
+              // smashed lamps: a black hole with a jagged rim and a few bright shards left in it
+              for (int i = 0; i < 4; i++) if (uSmashed[i].w > 0.0 && abs(vBp.z - uSmashed[i].z) < 0.35) {
+                vec2 s = (vBp.xy - uSmashed[i].xy) * vec2(0.8, 1.15); float a = atan(s.y, s.x);
+                float rim = 0.1 + 0.014 * sin(a * 3.0 + 1.0) + 0.012 * sin(a * 8.0), hole = 1.0 - smoothstep(rim - 0.008, rim, length(s));
+                float shard = step(0.86, fNoise(s * 60.0 + 3.0)) + step(rim * (0.76 + 0.2 * abs(sin(a * 4.5))), length(s));
+                diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.01), vec3(0.34, 0.37, 0.39), min(1.0, shard)), hole);
+              }
+              // soot from the engine on the bonnet of a car that is nearly done
+              float soot = smoothstep(0.5, 0.85, uWear) * smoothstep(uNose * 0.3, uNose * 0.75, vBp.z) * smoothstep(0.0, 0.3, vBp.y) * (0.35 + patchN);
+              diffuseColor.rgb *= 1.0 - 0.8 * clamp(soot, 0.0, 1.0);
               // road grime up the sills with the wear, thinner on dark rubber
               float low = (1.0 - smoothstep(-0.35, 0.05, vBp.y)) * mix(0.3, 1.0, smoothstep(0.0, 0.15, lum));
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.15, 0.1), low * uWear * (0.4 + patchN * 0.4));
@@ -926,6 +944,58 @@ export class CarModel {
       };
       m.customProgramCacheKey = () => 'dented' + (m.map ? 'm' : '') + (m.vertexColors ? 'v' : '');
     });
+  }
+
+  // Cracks across the windscreen, spreading from one blow as the wear goes up.
+  crackGlass(scene) {
+    const toBody = this.body.matrixWorld.clone().invert(), v = new THREE.Vector3(), { len, hgt } = this.d, panes = [];
+    const blow = new THREE.Vector3(), tops = [];
+    scene.traverse(o => {
+      if (!o.isMesh || !o.material.transparent || /^lens/i.test(o.material.name) || !o.material.isMeshStandardMaterial) return;
+      const at = toBody.clone().multiply(o.matrixWorld), p = o.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(at); if (v.z > 0 && v.z < len * 0.36 && v.y > hgt * 0.3 && Math.abs(v.x) < this.d.wid * 0.32) tops.push(v.clone()); }
+      panes.push([o.material, at]);
+    });
+    if (!tops.length || this.def.kind === 'moto') return;
+    // the windscreen: the foremost points at mid height
+    const y0 = Math.min(...tops.map(q => q.y)), y1 = Math.max(...tops.map(q => q.y));
+    blow.set(-0.28, y0 + (y1 - y0) * 0.55, 0);
+    const mid = tops.map(q => q.z).sort((a, b) => a - b); blow.z = mid[mid.length >> 1];
+    for (const [m, at] of panes) {
+      m.onBeforeCompile = sh => {
+        Object.assign(sh.uniforms, { uWear: this.dentU.uWear, uAt: { value: at }, uBlow: { value: blow } });
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uAt; varying vec3 vGp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGp = (uAt * vec4(position, 1.0)).xyz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+          uniform float uWear; uniform vec3 uBlow; varying vec3 vGp;
+          float gHash(float n) { return fract(sin(n * 91.7) * 43758.5453); }`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            {
+              vec2 q = vGp.xy - uBlow.xy; float r = length(q) + 1e-4, reach = smoothstep(0.3, 0.85, uWear) * 0.95;
+              if (reach > 0.0 && vGp.z > 0.05) {
+                float turn = atan(q.y, q.x) / 6.2832 * 13.0 + 0.22 * (gHash(floor(r * 11.0)) - 0.5), n = mod(floor(turn), 13.0), px = max(fwidth(q.x), fwidth(q.y)) * 0.8;
+                float ray = abs(fract(turn) - 0.5 + 0.3 * (gHash(n) - 0.5)) * r * 6.2832 / 13.0;
+                float line = (1.0 - smoothstep(0.0, 0.0015 + px, ray)) * step(r, reach * (0.45 + 0.75 * gHash(n + 5.0)));
+                float ring = r * 9.0 + 0.5 * gHash(n + 9.0), web = (1.0 - smoothstep(0.0, 0.015 + px * 9.0, abs(fract(ring) - 0.5))) * step(r, reach * 0.42);
+                float star = 1.0 - smoothstep(0.02, 0.07, r);
+                float k = clamp(max(max(line, web * 0.8), star), 0.0, 1.0);
+                diffuseColor = mix(diffuseColor, vec4(0.8, 0.85, 0.88, 0.85), k * 0.85);
+              }
+            }`);
+      };
+      m.customProgramCacheKey = () => 'cracked-glass' + (m.map ? 'm' : '') + (m.vertexColors ? 'v' : '');
+    }
+  }
+
+  // The front plate turns about its left screw and hangs.
+  dropPlate() {
+    if (!this.plates || this.plates.userData.dropped) return;
+    this.plates.userData.dropped = true;
+    const p = this.plates.geometry.attributes.position, front = [];
+    for (let i = 0; i < p.count; i++) if (p.getZ(i) > 0) front.push(i);
+    if (!front.length) return;
+    const left = Math.max(...front.map(i => p.getX(i))) - 0.03, top = Math.max(...front.map(i => p.getY(i))) - 0.02, a = 1.05;
+    for (const i of front) { const x = p.getX(i) - left, y = p.getY(i) - top; p.setXYZ(i, left + x * Math.cos(a) - y * Math.sin(a), top + x * Math.sin(a) + y * Math.cos(a), p.getZ(i) + 0.03); }
+    p.needsUpdate = true;
   }
 
   addDent(p, w, filler = false) {
@@ -945,7 +1015,12 @@ export class CarModel {
     const l = (front ? this.lights.front : this.lights.rear)[idx];
     if (!l || l.userData.broken) return false;
     l.userData.broken = true;
-    if (this.glb) { l.visible = false; return true; } // an imported lamp just goes dark
+    if (this.glb) { // an imported lamp goes dark, and the shader smashes the glass where it sat
+      l.visible = false;
+      const free = this.dentU?.uSmashed.value.find(v => !v.w);
+      if (free && l.userData.size !== 0) free.set(l.position.x, l.position.y, l.position.z, 1);
+      return true;
+    }
     l.material.emissiveIntensity = 0;
     l.material.color.set(0x333333);
     l.scale.set(0.8, 0.6, 1);

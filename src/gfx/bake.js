@@ -109,7 +109,7 @@ export function scatterGLB(parent, model, transforms, { height = null, length = 
         inst.setMatrixAt(i, m.compose(p, q, s).multiply(local));
       });
       inst.castShadow = shadows;
-      inst.receiveShadow = true;
+      inst.receiveShadow = !mats[0].userData.unshaded;
       inst.computeBoundingSphere();
       inst.userData.chunk = key;
       inst.userData.center = list.reduce((a, t) => a.set(a.x + t.x / list.length, 0, a.z + t.z / list.length), new THREE.Vector3());

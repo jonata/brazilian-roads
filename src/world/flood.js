@@ -24,7 +24,7 @@ export function floodGeometry(terrain, seg) {
   }
   for (let j = 0; j < n; j++) for (let i = 0; i < w - 1; i++) {
     const a = j * w + i, q = [a, a + w, a + 1, a + w + 1];
-    if (q.every(k => depth[k] <= 0)) continue; // dry
+    if (q.every(k => depth[k] <= -0.05)) continue; // dry, and not even damp
     idx.push(q[0], q[1], q[2], q[2], q[1], q[3]);
   }
   const g = new THREE.BufferGeometry();
@@ -40,12 +40,12 @@ export function floodGeometry(terrain, seg) {
 export function floodWater(terrain, ripples, clear) {
   const normalMap = ripples.clone();
   normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping; normalMap.repeat.set(1, 1); normalMap.needsUpdate = true;
-  const mat = new THREE.MeshStandardMaterial({ color: clear ? 0x35564f : 0x54401f, roughness: 0.06, metalness: 0, transparent: true, depthWrite: false, normalMap, normalScale: new THREE.Vector2(0.18, 0.18), envMapIntensity: 1.1 });
+  const mat = new THREE.MeshStandardMaterial({ color: clear ? 0x35564f : 0x54401f, roughness: 0.06, metalness: 0, transparent: true, depthWrite: false, normalMap, normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: clear ? 0.8 : 0.62 });
   mat.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float depth; varying float vDepth; varying vec2 vAt;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDepth = depth; vAt = position.xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying float vDepth; varying vec2 vAt;
+      varying float vDepth; varying vec2 vAt; float gCalm;
       float ragged(vec2 p) { return sin(p.x * 3.1 + sin(p.y * 2.3) * 1.7) * sin(p.y * 2.7 + sin(p.x * 1.9) * 1.3); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float d = vDepth + 0.012 * ragged(vAt) + 0.008 * ragged(vAt * 2.7 + 3.0);
@@ -53,7 +53,17 @@ export function floodWater(terrain, ripples, clear) {
         // scum and bubbles gather in a broken line along the rim
         float rim = smoothstep(0.0, 0.015, d) * smoothstep(0.05, 0.02, d) * smoothstep(-0.1, 0.5, ragged(vAt * 1.3 + 7.0));
         diffuseColor.rgb = mix(diffuseColor.rgb * 1.5, diffuseColor.rgb, deep) + rim * vec3(${clear ? '0.35, 0.38, 0.36' : '0.22, 0.17, 0.10'});
-        diffuseColor.a = max(smoothstep(0.0, 0.035, d) * mix(0.42, ${clear ? '0.86' : '0.94'}, deep), rim * 0.6);`);
+        // gusts: bands of ruffled water that stop mirroring the sky, and drifts of leaves and foam
+        vec2 w = vAt * 0.16 + 0.5 * vec2(sin(vAt.y * 0.11), sin(vAt.x * 0.13));
+        float gust = smoothstep(-0.25, 0.6, ragged(w) + 0.5 * ragged(w * 2.3 + 1.7));
+        float drift = smoothstep(0.55, 0.9, ragged(vAt * 0.42 + 5.0)) * smoothstep(0.25, 0.75, ragged(vAt * 6.1)) * smoothstep(0.05, 0.12, d);
+        diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.72, 1.2, gust), ${clear ? 'vec3(0.20, 0.22, 0.17)' : 'vec3(0.07, 0.075, 0.03)'}, drift * 0.75);
+        gCalm = (1.0 - gust) * (1.0 - drift);
+        diffuseColor.a = max(smoothstep(0.0, 0.035, d) * mix(0.42, ${clear ? '0.86' : '0.94'}, deep), rim * 0.6);
+        // the ground it has just left is dark and wet
+        float damp = smoothstep(-0.05, -0.004, d) * (1.0 - smoothstep(0.0, 0.03, d)) * ${clear ? '0.22' : '0.5'};
+        diffuseColor.rgb *= mix(1.0, 0.25, damp * (1.0 - diffuseColor.a)); diffuseColor.a = max(diffuseColor.a, damp);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.42, roughnessFactor, gCalm);');
   };
   mat.customProgramCacheKey = () => 'flood' + !!clear;
   return terrain.segments.filter(s => s.type === 'flood').map(seg => {

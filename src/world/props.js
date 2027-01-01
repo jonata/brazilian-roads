@@ -508,18 +508,47 @@ export function stall(kind = 'water') {
   return mergePlain(g);
 }
 
+// The ET of Varginha as the three girls told it in 1996: brown oily skin, big red eyes, three bumps
+// on a swollen head, and crouching. One smooth vertex-coloured mesh; `rock` sways it as it walks.
 export function et() {
-  const g = new THREE.Group();
-  const skin = 0x7bd05a;
-  at(cyl(0.16, 0.2, 0.7, skin, 8), 0, 0.75, 0, g);
-  const head = at(sphere(0.32, skin, 10), 0, 1.35, 0, g);
-  head.scale.set(1.1, 1.25, 1);
-  for (const x of [-0.13, 0.13]) {
-    const eye = at(sphere(0.1, 0x111111, 8, { roughness: 0.1, metalness: 0.4 }), x, 1.38, 0.24, g);
-    eye.scale.set(1, 1.5, 0.6);
+  const parts = [], c = new THREE.Color(), base = new THREE.Color(0x6b4128), deep = new THREE.Color(0x2e1a10), pale = new THREE.Color(0xa06b41);
+  const add = (g, shade = () => 0) => {
+    g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv');
+    const p = g.attributes.position, col = [];
+    for (let i = 0; i < p.count; i++) { const k = shade(p.getX(i), p.getY(i), p.getZ(i)); c.copy(base).lerp(k < 0 ? deep : pale, Math.min(1, Math.abs(k))); col.push(c.r, c.g, c.b); }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); parts.push(g);
+  };
+  // a ball pulled into shape: `f` moves each point of the unit sphere
+  const blob = (f, shade, w = 28, h = 20) => { const g = new THREE.SphereGeometry(1, w, h), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setXYZ(i, ...f(p.getX(i), p.getY(i), p.getZ(i))); add(g, shade); };
+  const limb = (pts, r0, r1, n = 12) => {
+    const curve = new THREE.CatmullRomCurve3(pts.map(q => new THREE.Vector3(...q))), g = new THREE.TubeGeometry(curve, n, 1, 9), p = g.attributes.position;
+    for (let i = 0; i <= n; i++) { const o = curve.getPointAt(i / n), r = r0 + (r1 - r0) * i / n + 0.012 * Math.sin(i / n * Math.PI * 2) ** 2; for (let j = 0; j < 10; j++) { const k = i * 10 + j; p.setXYZ(k, o.x + (p.getX(k) - o.x) * r, o.y + (p.getY(k) - o.y) * r, o.z + (p.getZ(k) - o.z) * r); } }
+    add(g, (x, y) => -0.25 + 0.3 * Math.sin(y * 40));
+  };
+  const bump = (x, z, x0, s) => Math.exp(-((x - x0) ** 2 + (z - 0.1) ** 2) * s);
+  // head: wide above, a small jaw, three ridges over the crown, sockets for the eyes
+  blob((x, y, z) => {
+    const jaw = y < 0 ? 1 + y * 0.5 : 1 + 0.12 * y, socket = Math.exp(-((Math.abs(x) - 0.5) ** 2 + (y + 0.02) ** 2) * 9) * Math.max(0, z);
+    const top = y > 0 ? 0.3 * (bump(x, z, 0, 16) + bump(x, z, 0.55, 16) + bump(x, z, -0.55, 16)) * y : 0;
+    return [x * 0.235 * jaw, 1.17 + (y * (y > 0 ? 1 : 0.95) + top) * 0.24, 0.17 + z * 0.24 * (y < 0 ? 1 + y * 0.28 : 1) - socket * 0.05];
+  }, (x, y, z) => (y > 1.34 ? 0.35 : 0) + (z > 0.3 && y < 1.1 ? 0.15 : 0) - Math.exp(-((Math.abs(x) - 0.115) ** 2 + (y - 1.165) ** 2) * 180) * 0.9, 40, 28);
+  // trunk: hunched forward, ribs, a round belly
+  blob((x, y, z) => [x * (0.155 + 0.03 * y), 0.68 + y * 0.27, 0.02 + z * (0.125 + (y < 0 ? 0.045 : 0)) + 0.1 * y * Math.abs(y)], (x, y, z) => (z > 0.05 ? 0.28 : -0.3) + 0.16 * Math.sin(y * 75) * (y > 0.68 ? 1 : 0));
+  limb([[0, 0.86, 0.06], [0, 0.95, 0.11], [0, 1.03, 0.15]], 0.062, 0.055, 6);
+  for (const s of [-1, 1]) {
+    blob((x, y, z) => [s * 0.135 + x * 0.062, 0.845 + y * 0.062, 0.075 + z * 0.062], () => 0, 14, 10);
+    limb([[s * 0.1, 0.87, 0.08], [s * 0.18, 0.82, 0.07], [s * 0.245, 0.66, 0.03], [s * 0.24, 0.52, 0.17], [s * 0.19, 0.44, 0.27]], 0.04, 0.024);
+    for (const f of [-1, 0, 1]) limb([[s * 0.19, 0.44, 0.27], [s * 0.19 + f * 0.035, 0.385, 0.315], [s * 0.185 + f * 0.05, 0.3, 0.32]], 0.016, 0.007, 5);
+    limb([[s * 0.085, 0.5, 0], [s * 0.15, 0.3, 0.13], [s * 0.12, 0.13, -0.01], [s * 0.12, 0.04, 0.02]], 0.062, 0.034);
+    for (const f of [-1, 1]) limb([[s * 0.12, 0.04, 0], [s * 0.12 + f * 0.035, 0.028, 0.1], [s * 0.12 + f * 0.05, 0.015, 0.18]], 0.036, 0.014, 5);
   }
-  for (const x of [-0.25, 0.25]) at(cyl(0.05, 0.05, 0.6, skin, 5), x, 0.85, 0, g).rotation.z = x > 0 ? 0.4 : -0.4;
-  for (const x of [-0.08, 0.08]) at(cyl(0.06, 0.06, 0.45, skin, 5), x, 0.22, 0, g);
+  const skin = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.25 }));
+  const eyes = new THREE.Mesh(mergeGeometries([-1, 1].map(s => new THREE.SphereGeometry(1, 18, 14).scale(0.062, 0.078, 0.045).rotateZ(s * 0.35).rotateY(s * 0.4).translate(s * 0.112, 1.165, 0.352))),
+    new THREE.MeshPhysicalMaterial({ color: 0x5a0a06, emissive: 0x4a0300, emissiveIntensity: 0.6, roughness: 0.06, clearcoat: 1 }));
+  skin.castShadow = true; skin.receiveShadow = true;
+  const g = new THREE.Group(), body = new THREE.Group();
+  body.add(skin, eyes); g.add(body);
+  g.userData.rock = t => { body.rotation.z = 0.07 * Math.sin(t * 7); body.rotation.y = 0.16 * Math.sin(t * 7); body.position.y = 0.025 * Math.abs(Math.sin(t * 7)); body.rotation.x = 0.05 + 0.05 * Math.sin(t * 1.3); };
   return g;
 }
 

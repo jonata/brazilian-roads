@@ -248,7 +248,10 @@ class SkinnedCharacter {
     // the first clip starts at full weight (a parked rider is updated once, a fade would leave
     // it in the rest pose); later ones cross-fade
     if (this.current && this.current !== action) { action.fadeIn(0.2); this.current.fadeOut(0.2); }
+    const first = !this.current;
     this.current = action;
+    // someone far off is drawn before their turn to be updated comes: never in the rest pose
+    if (first) this.update(0);
   }
   update(dt) { this.t += dt; this.mixer.update(dt); this.gesture(); }
 }

@@ -276,7 +276,7 @@ export class Vehicle {
       if (this.smokeT < 0) {
         this.smokeT = this.damage > 65 ? 0.05 : 0.15;
         const hood = this.model.hood.clone().applyQuaternion(this.quat()).add(p);
-        game.particles.emit(this.damage > 65 ? 'smoke' : 'steam', hood, 1, { up: 1.2, spread: 0.4 });
+        game.particles.emit(this.damage > 65 ? 'smoke' : 'steam', hood, this.damage > 80 ? 2 : 1, { up: 1.2, spread: 0.4 });
       }
     }
   }

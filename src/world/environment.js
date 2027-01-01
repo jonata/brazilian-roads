@@ -52,7 +52,8 @@ export class Environment {
     this.baseFog = th.fogDensity;
     scene.background = this.fogColor;
 
-    this.hemiBase = this.night ? 1.1 : 0.2;
+    const wild = this.night && route.forest; // no lamp for a hundred kilometres: more moon and stronger headlamps
+    this.hemiBase = wild ? 2.1 : this.night ? 1.1 : 0.2;
     // at night the route's near-black sky colour would light nothing: a cool moonlit blue-teal
     // keeps the road, the verges and the hazards readable
     this.hemi = this.night ? new THREE.HemisphereLight(0x6f8ab8, 0x2a3326, this.hemiBase) : new THREE.HemisphereLight(th.sky, th.ground, this.hemiBase);
@@ -77,8 +78,8 @@ export class Environment {
     this.beams = [];
     if (this.night) {
       const reach = quality.name !== 'low'; // cheap phones pay for one light, thrown further
-      this.beams.push({ light: new THREE.SpotLight(0xffe9c0, reach ? 95 : 135, 70, 0.7, 1, 0.8), ahead: reach ? 11 : 15 });
-      if (reach) this.beams.push({ light: new THREE.SpotLight(0xfff0d2, 135, 120, 0.24, 1, 0.8), ahead: 36 });
+      this.beams.push({ light: new THREE.SpotLight(0xffe9c0, (reach ? 95 : 135) * (wild ? 1.7 : 1), 70, 0.7, 1, 0.8), ahead: reach ? 11 : 15 });
+      if (reach) this.beams.push({ light: new THREE.SpotLight(0xfff0d2, wild ? 300 : 135, 120, wild ? 0.3 : 0.24, 1, 0.8), ahead: 36 });
       for (const b of this.beams) scene.add(b.light, b.light.target);
     }
     // at night a soft cool fill rides with the camera onto the player's car, the way a chase

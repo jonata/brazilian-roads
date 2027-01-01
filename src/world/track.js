@@ -7,7 +7,7 @@ import { scatter, scatterGLB, bakedModel, consolidate, mergePlain } from '../gfx
 import { asphaltMaps, photoSet, wettable, puddleMask, surfaceUniforms } from '../gfx/surfaces.js';
 import * as P from './props.js';
 import { naturalTree, araucaria } from './trees.js';
-import { FLORA, floraCard, clearIpes } from './flora.js';
+import { FLORA, floraCard, clearIpes, clearBoards } from './flora.js';
 import { houseKit, sobrado, streetKits } from './houses.js';
 import { buildCountryside } from './countryside.js';
 import { cropAt, groundTone, FENCE } from './farmland.js';
@@ -23,6 +23,7 @@ import { buildSertao } from './sertao.js';
 import { soilTone } from './caatinga.js';
 import { mound, moundTop } from './drape.js';
 import { floodWater } from './flood.js';
+import { cristo } from './cristo.js';
 
 const BILLBOARDS = {
   pt: [
@@ -329,7 +330,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     group.add(sign);
     signs.push({ obj: sign, text: s });
   });
-  const ads = BILLBOARDS[lang] || BILLBOARDS.pt;
+  const ads = BILLBOARDS[lang] || BILLBOARDS.pt, boards = [];
   for (let i = 0; i < (route.mountain || route.avenue ? 0 : 4); i++) {
     let z = 90 + ((terrain.length - 120) * i) / 4 + rnd() * 40;
     while (terrain.farm?.gates.some(g => g.side > 0 && Math.abs(g.z - z) < 14)) z += 10; // not in front of a farm's gate
@@ -337,6 +338,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     const b = P.billboard(ads[(Math.floor(rnd() * ads.length) + i) % ads.length], i % 2 ? { bg: '#ffd23f', fg: '#1d3557' } : undefined);
     place(b, terrain, z, ROAD_HALF + 5);
     group.add(b);
+    boards.push(b.position);
   }
   // distance markers
   for (let z = 200; z < terrain.length; z += 200) {
@@ -425,6 +427,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     }
   }
   clearIpes(group);
+  clearBoards(group, boards);
   consolidate(group, { chunk: quality.shadows > 1 ? 600 : 1200 });
   // on medium the sun's shadow pass draws only what moves (cars, people): scenery casting would
   // send the whole roadside through the scene a second time
@@ -500,12 +503,7 @@ function landmark(kind, terrain, rnd, night, plan, ground) {
     rg.computeVertexNormals();
     const rock = new THREE.Mesh(rg, flat(0x1a2330, { fog: false }));
     g.add(rock);
-    const lit = new THREE.MeshStandardMaterial({ color: 0xe8ecf4, emissive: 0xc8d4ee, emissiveIntensity: night ? 0.9 : 0.1, roughness: 0.8, fog: false });
-    const statue = new THREE.Group(); statue.position.y = 218;
-    const robe = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 5.5, 30, 10), lit); robe.position.y = 15; statue.add(robe);
-    const arms = new THREE.Mesh(new THREE.BoxGeometry(30, 3.4, 3.2), lit); arms.position.y = 27; statue.add(arms);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(2.4, 12, 8), lit); head.position.y = 32.5; statue.add(head);
-    const base = new THREE.Mesh(new THREE.BoxGeometry(9, 8, 9), lit); base.position.y = -2; statue.add(base);
+    const statue = cristo(); statue.position.y = 218;
     statue.rotation.y = 0.15; // arms open across the road ahead
     statue.scale.setScalar(2);
     g.add(statue);
@@ -704,6 +702,18 @@ function potholeDecals(group, terrain, dz, cols, unpaved) {
             if (d < a) { b = a; a = d; } else b = min(b, d);
           }
           return b - a;
+        }
+        // pebbles: x = height of the dome here, y and z = random numbers of this stone
+        vec3 stones(vec2 p) {
+          vec2 c = floor(p); vec3 best = vec3(0.0);
+          for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+            vec2 o = c + vec2(float(x), float(y)), r = rand2(o + 31.0), d = p - o - 0.2 - 0.6 * r, k = rand2(o + 77.0);
+            d *= mat2(cos(k.x * 6.0), -sin(k.x * 6.0), sin(k.x * 6.0), cos(k.x * 6.0)); d.x *= 1.35;
+            d += 0.09 * vec2(sin(d.y * 11.0 + k.x * 9.0), sin(d.x * 13.0 + k.y * 9.0)); // broken, not round
+            float h = 1.0 - dot(d, d) / (0.04 + 0.16 * k.y * k.y); // lit from one side
+            if (h > best.x) best = vec3(clamp(h + d.x * 0.5, 0.01, 1.0), r.x, k.x);
+          }
+          return best;
         }`)
       .replace('#include <map_fragment>', `
         float earth = step(50.0, vLocal.z);
@@ -728,9 +738,18 @@ function potholeDecals(group, terrain, dz, cols, unpaved) {
           } else {
             float f = outline(p);
             gFloor = 1.0;
-            vec3 gravel = vec3(dot(dirtC, vec3(0.33))) * vec3(1.05, 0.95, 0.82);
-            col = mix(gravel * vec3(1.1, 0.95, 0.78), dirtC * vec3(0.95, 0.88, 0.78), 0.3 + 0.2 * smoothstep(0.3, 0.7, grain) + earth * 0.4) * (0.55 + fine * 0.7);
-            col *= mix(0.45, 1.0, smoothstep(0.0, 0.22, EDGE - f));                 // shaded under the edge
+            // packed earth: the photo's colour only, its own pattern would read as tiles
+            vec3 soil = textureLod(map, vMapUv * 0.37, 4.0).rgb;
+            vec2 m = p * vHole.y;
+            col = mix(soil * vec3(0.95, 0.88, 0.76), vec3(dot(soil, vec3(0.33))) * vec3(1.0, 0.92, 0.8), 0.45 - earth * 0.3) * (0.45 + grain * 0.5 + fine * 0.55);
+            // loose stones of the base course, big ones sparse, small ones gathered towards the edge
+            float heap = smoothstep(0.55, 0.05, EDGE - f);
+            for (int i = 0; i < 2; i++) {
+              vec3 s = stones(m * (i == 0 ? 7.0 : 15.0) + float(i) * 9.0);
+              float there = step(i == 0 ? 0.86 : 0.74, s.y + heap * 0.34);
+              col = mix(col, mix(soil * 0.8, vec3(0.105, 0.097, 0.086), 0.45 + 0.5 * s.z) * (0.4 + 0.75 * s.x), there * smoothstep(0.0, 0.3, s.x) * (0.9 - earth * 0.5));
+            }
+            col *= mix(0.32, 1.0, smoothstep(0.0, 0.3, EDGE - f)) * (1.0 - 0.18 * smoothstep(0.25, 0.7, EDGE - f)); // shaded under the edge, hollow in the middle
             // standing water: its own shoreline, damp earth around it
             float shore = length(p - vec2(0.12, -0.08)) + (noiseAt(p * 0.22 + vHole.z * 9.0) - 0.5) * 1.1;
             float level = max(holeWater(), uWet * 0.7) * 0.85;
@@ -756,7 +775,7 @@ function potholeDecals(group, terrain, dz, cols, unpaved) {
         }
         diffuseColor = vec4(col, a);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.09, gWater);')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(nonPerturbedNormal, normal, gFloor * (1.0 - gWater)));');
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(nonPerturbedNormal, normal, gFloor * 0.3 * (1.0 - gWater)));');
   };
   mat.customProgramCacheKey = () => 'pothole';
   const m = new THREE.Mesh(g, mat);

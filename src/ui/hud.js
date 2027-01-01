@@ -132,11 +132,15 @@ export class HUD {
       if (k >= 1) { f.el.remove(); this.floaters.splice(this.floaters.indexOf(f), 1); continue; }
       this.tmp.copy(f.pos).y += k * 1.5;
       this.tmp.project(cam);
-      if (this.tmp.z > 1) { f.el.style.opacity = 0; continue; }
+      if (f.bubble && this.tmp.z > 1) { f.el.style.opacity = 0; continue; }
       // whole on screen, below the corner panels, clear of the banner and of each other
       const w = window.innerWidth, h = window.innerHeight;
-      const { x, y, free } = placeFloater({ x: (this.tmp.x * 0.5 + 0.5) * w, y: (-this.tmp.y * 0.5 + 0.5) * h, w: f.w, h: f.h }, placed, { left: 8, right: w - 8, top: h * 0.2, bottom: h * (f.bubble ? 0.8 : 0.46) });
-      f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${f.scale * (k < 0.1 ? 0.6 + k * 4 : 1)})`;
+      // notices queue up right under the timer, off the stretch of road where the holes appear;
+      // people far away talk in smaller bubbles
+      const far = f.bubble ? Math.max(0.62, Math.min(1, 14 / cam.position.distanceTo(f.pos))) : 1;
+      const at = f.bubble ? { x: (this.tmp.x * 0.5 + 0.5) * w, y: (-this.tmp.y * 0.5 + 0.5) * h } : { x: w / 2, y: 0 };
+      const { x, y, free } = placeFloater({ ...at, w: f.w * far, h: f.h * far }, placed, { left: 8, right: w - 8, top: f.bubble ? h * 0.2 : this.noticeTop, bottom: h * (f.bubble ? 0.8 : 0.46) });
+      f.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${f.scale * far * (k < 0.1 ? 0.6 + k * 4 : 1)})`;
       f.el.style.opacity = !free ? 0 : k > 0.75 ? (1 - k) * 4 : 1;
     }
   }
@@ -157,6 +161,7 @@ export class HUD {
     el.textContent = text;
     el.style.color = color;
     this.floatRoot.appendChild(el);
+    if (!bubble) { scale = 1; this.noticeTop = this.root.querySelector('.timer-panel').getBoundingClientRect().bottom + 8; }
     // measured once (a bubble's tail hangs below its box)
     this.floaters.push({ el, text, bubble, n: 1, pos: pos.clone(), t: 0, life: 2.2, scale, w: el.offsetWidth * scale, h: (el.offsetHeight + (bubble ? 14 : 0)) * scale });
   }

@@ -157,10 +157,12 @@ class Batch {
     this.idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
   }
   // an upright box from its floor plan (4 corners, counter-clockwise from above) and two heights
-  prism(c, y0, y1, color, uv = PLAIN) {
-    for (let i = 0; i < 4; i++) { const p = c[i], q = c[(i + 1) % 4]; this.quad([[p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]]], uv, color); }
-    this.quad([[c[0][0], y1, c[0][1]], [c[1][0], y1, c[1][1]], [c[2][0], y1, c[2][1]], [c[3][0], y1, c[3][1]]], uv, color);
-    this.quad([[c[3][0], y0, c[3][1]], [c[2][0], y0, c[2][1]], [c[1][0], y0, c[1][1]], [c[0][0], y0, c[0][1]]], uv, color);
+  // `lift`: how much higher each of the four corners stands, for a beam that slopes
+  prism(c, y0, y1, color, uv = PLAIN, lift = [0, 0, 0, 0]) {
+    const lo = i => [c[i][0], y0 + lift[i], c[i][1]], hi = i => [c[i][0], y1 + lift[i], c[i][1]];
+    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; this.quad([lo(i), lo(j), hi(j), hi(i)], uv, color); }
+    this.quad([hi(0), hi(1), hi(2), hi(3)], uv, color);
+    this.quad([lo(3), lo(2), lo(1), lo(0)], uv, color);
   }
   geometry() {
     const g = new THREE.BufferGeometry(), f = (n, a, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, k));
@@ -279,7 +281,15 @@ export function buildAvenue(terrain, quality, night) {
     for (const s of [-1, 1]) {
       beam(s * 12.2 - 0.35, s * 12.2 + 0.35, -0.6, 0.6, y - 6.6, y, slab);
       // the stairs, coming down along the sidewalk
-      for (let i = 0; i < 12; i++) beam(s * 12.2 - 0.8, s * 12.2 + 0.8, 1.3 + i * 0.62, 1.98 + i * 0.62, y - (i + 1) * 0.5 + 0.15, y - (i + 1) * 0.5 + 0.4, slab);
+      // one solid flight: each step reaches down to the next, between two sloping steel sides
+      for (let i = 0; i < 12; i++) { const a0 = 1.3 + i * 0.62, top = y - (i + 1) * 0.5 + 0.4; beam(s * 12.2 - 0.8, s * 12.2 + 0.8, a0, a0 + 0.68, top - 0.62, top, slab); }
+      const A0 = 1.3, A1 = 1.3 + 12 * 0.62, fall = -6;
+      for (const e of [-0.86, 0.8]) {
+        const u = s * 12.2 + e, slope = (y0, y1) => B.prism([Q(u, A1), Q(u + 0.06, A1), Q(u + 0.06, A0), Q(u, A0)], y + y0, y + y1, steel, PLAIN, [fall, fall, 0, 0]);
+        slope(-0.3, 0.45); slope(1.18, 1.28); slope(0.8, 0.85);
+        for (let i = 0; i <= 12; i += 2) { const a = Math.min(A0 + i * 0.62, A1 - 0.07), at = y + fall * (a - A0) / (A1 - A0); beam(u, u + 0.06, a, a + 0.07, at + 0.35, at + 1.2, steel); }
+      }
+      beam(s * 12.2 - 0.3, s * 12.2 + 0.3, 5.2, 5.6, y - 6.6, y - 3.4, slab);
     }
   }
   for (const B of batches.values()) { const m = new THREE.Mesh(B.geometry(), mat); m.receiveShadow = true; meshes.push(m); }

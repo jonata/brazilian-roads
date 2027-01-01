@@ -105,6 +105,7 @@ function atlasMaterial() {
         if (edgeOn < 0.13 + 0.12 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;`);
   };
   mat.customProgramCacheKey = () => 'flora-card';
+  mat.userData.unshaded = true; // the two cards would cast a hard wedge on each other (see scatterGLB)
   return (atlas = mat);
 }
 
@@ -146,21 +147,33 @@ export function floraCard(kind) {
 // A yellow ipê whose crown stands inside a green one shows through it as loose strips: the cards
 // cut each other. Takes the green trees that close to an ipê out of a built landscape.
 export function clearIpes(group) {
-  const big = ['mango', 'cerrado', 'bamboo', 'euca', 'taquara', 'juazeiro'].filter(k => cache.has(k)), m = new THREE.Matrix4();
-  const radius = (kind, sx) => 0.42 * sx * FLORA[kind].aspect;
-  const each = (kind, fn) => {
+  const big = ['mango', 'cerrado', 'bamboo', 'euca', 'taquara', 'juazeiro'], ipes = [];
+  eachPlant(group, ['ipe'], (o, i, x, z, r) => ipes.push({ x, z, r }));
+  return thin(group, big, (x, z, r) => ipes.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.r + r) ** 2));
+}
+
+// Nobody rents a billboard with a tree growing through it: nothing tall within reach of the board
+// or between it and the cars coming up the road (+z). `boards`: their positions.
+export function clearBoards(group, boards) {
+  return thin(group, KINDS, (x, z, r, h) => h > 1.6 && boards.some(b => Math.abs(x - b.x) < 3.4 + r && z - b.z < 1 + r && b.z - z < 7 + r));
+}
+
+// fn(mesh, index, x, z, crown radius, height) for every card of these species in the landscape
+function eachPlant(group, kinds, fn) {
+  const m = new THREE.Matrix4();
+  for (const kind of kinds) {
     const geo = cache.get(kind)?.children[0].geometry;
-    for (const o of group.children) if (o.isInstancedMesh && o.geometry === geo) for (let i = 0; i < o.count; i++) {
+    if (geo) for (const o of group.children) if (o.isInstancedMesh && o.geometry === geo) for (let i = 0; i < o.count; i++) {
       o.getMatrixAt(i, m);
-      const e = m.elements;
-      fn(o, i, e[12], e[14], radius(kind, Math.hypot(e[0], e[1], e[2])));
+      const e = m.elements, h = Math.hypot(e[0], e[1], e[2]);
+      fn(o, i, e[12], e[14], 0.42 * h * FLORA[kind].aspect, h);
     }
-  };
-  const ipes = [], cut = new Map();
-  each('ipe', (o, i, x, z, r) => ipes.push({ x, z, r }));
-  for (const k of big) each(k, (o, i, x, z, r) => {
-    if (ipes.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.r + r) ** 2)) cut.set(o, [...(cut.get(o) || []), i]);
-  });
+  }
+}
+
+function thin(group, kinds, out) {
+  const cut = new Map(), m = new THREE.Matrix4();
+  eachPlant(group, kinds, (o, i, x, z, r, h) => { if (out(x, z, r, h)) cut.set(o, [...(cut.get(o) || []), i]); });
   let n = 0;
   for (const [o, list] of cut) for (const i of list.reverse()) { // the last one takes the free place
     o.getMatrixAt(o.count - 1, m); o.setMatrixAt(i, m); o.count--; n++;
