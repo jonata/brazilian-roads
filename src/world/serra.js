@@ -20,12 +20,13 @@ function runs(terrain, test, dz = 1) {
 }
 
 // ---- rock ----
-let rockMat = null;
-function rockMaterial() {
-  if (rockMat) return rockMat;
+const rockMats = {};
+// `smooth`: weathered round instead of split along its faces.
+export function rockMaterial(smooth = false) {
+  if (rockMats[smooth]) return rockMats[smooth];
   // the stony laterite scan, read as grey: its relief and grain, the colour comes from the vertices
   const scan = photoSet('laterite');
-  rockMat = new THREE.MeshStandardMaterial({ map: scan.map, normalMap: scan.normal, normalScale: new THREE.Vector2(1.6, 1.6), vertexColors: true, roughness: 0.95, flatShading: true, envMapIntensity: 0.6, side: THREE.DoubleSide });
+  const rockMat = (rockMats[smooth] = new THREE.MeshStandardMaterial({ map: scan.map, normalMap: scan.normal, normalScale: new THREE.Vector2(1.6, 1.6), vertexColors: true, roughness: 0.95, flatShading: !smooth, envMapIntensity: 0.6, side: THREE.DoubleSide }));
   rockMat.onBeforeCompile = sh => {
     sh.uniforms.uWet = surfaceUniforms.uWet;
     sh.fragmentShader = sh.fragmentShader

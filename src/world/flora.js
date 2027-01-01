@@ -13,6 +13,29 @@ import shrub from './img/flora_shrub.webp';
 import mandacaru from './img/flora_mandacaru.webp';
 import xiquexique from './img/flora_xiquexique.webp';
 
+// Bare branches: `stems` of them from the ground, forking until they are twigs. `rise`: how much of
+// the height is trunk. Pale on the sunny side, so that a thicket reads grey-white from afar.
+function scrub(seed, stems, rise) {
+  return (ctx, size) => {
+    let s = seed * 7919; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.rect(0, 0, size, size); ctx.clip();
+    const grow = (x, y, ang, len, w, n) => {
+      const bend = ang + (rnd() - 0.5) * 0.5, mx = x + Math.cos(ang) * len * 0.5, my = y + Math.sin(ang) * len * 0.5, ex = mx + Math.cos(bend) * len * 0.5, ey = my + Math.sin(bend) * len * 0.5, l = 0.75 + rnd() * 0.5;
+      for (const [off, k] of [[0, 0.5], [-w * 0.18, 1]]) {
+        ctx.strokeStyle = `rgb(${150 * l * k},${131 * l * k},${110 * l * k})`; ctx.lineWidth = Math.max(2, w * (k < 1 ? 1 : 0.62));
+        ctx.beginPath(); ctx.moveTo(x + off, y); ctx.quadraticCurveTo(mx + off, my, ex + off, ey); ctx.stroke();
+      }
+      if (n <= 0) return;
+      for (let i = 0, c = n > 2 ? 3 : 2 + (rnd() < 0.6); i < c; i++) grow(ex, ey, Math.max(-3.05, Math.min(-0.09, ang + (i - (c - 1) / 2) * 0.62 + (rnd() - 0.5) * 0.5)), len * (0.62 + rnd() * 0.24), w * 0.64, n - 1);
+    };
+    for (let i = 0; i < stems; i++) {
+      const t = stems > 1 ? i / (stems - 1) - 0.5 : 0;
+      grow(size * (0.5 + t * 0.16), size, -Math.PI / 2 + t * (stems > 4 ? 2 : 0.7), size * 0.3 * rise * (stems > 4 ? 1.5 : 1) * (0.85 + rnd() * 0.3), stems > 4 ? 8 : 17, stems > 4 ? 4 : 5);
+    }
+  };
+}
+
 // image aspect (width / height) and typical height in metres
 export const FLORA = {
   mango: { url: mango, aspect: 506 / 512, height: 9 },
@@ -27,12 +50,17 @@ export const FLORA = {
   xiquexique: { url: xiquexique, aspect: 386 / 256, height: 1.3 },
   // the same plants without their flowers, for the deep green of the Amazon (`tint`: hue laid over)
   mata: { url: shrub, aspect: 716 / 256, height: 1.4, tint: '#3f7a22' },
+  // the leafless scrub of the dry season, drawn branch by branch
+  garrancho: { draw: scrub(3, 9, 0.5), aspect: 1.25, height: 2.3 },
+  galhada: { draw: scrub(11, 3, 0.8), aspect: 1, height: 4.8 },
+  mato: { url: shrub, aspect: 716 / 256, height: 0.9, tint: '#8a7448' },
+  juazeiro: { url: mango, aspect: 506 / 512, height: 9, tint: '#5d7030' },
   taquara: { url: bamboo, aspect: 480 / 512, height: 9, tint: '#4a7f26' },
 };
 
-// All species share one atlas (4 x 3 slots of 512 px) and one material, so the track's merge
+// All species share one atlas (4 x 4 slots of 512 px) and one material, so the track's merge
 // pass draws every tree and shrub of a stretch of road in one call. Images fill in as they load.
-const SLOT = 512, PAD = 40, COLS = 4, ROWS = 3; // wide gutters: low mips would bleed in the neighbours
+const SLOT = 512, PAD = 40, COLS = 4, ROWS = 4; // wide gutters: low mips would bleed in the neighbours
 const KINDS = Object.keys(FLORA);
 
 // The picture with its light and shade kept and its hue replaced.
@@ -57,9 +85,11 @@ function atlasMaterial() {
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
   KINDS.forEach((kind, i) => {
+    const x0 = (i % COLS) * SLOT + PAD, y0 = Math.floor(i / COLS) * SLOT + PAD, side = SLOT - PAD * 2;
+    if (FLORA[kind].draw) { ctx.save(); ctx.translate(x0, y0); FLORA[kind].draw(ctx, side); ctx.restore(); return; }
     const img = new Image();
     img.onload = () => {
-      ctx.drawImage(tinted(img, FLORA[kind].tint), (i % COLS) * SLOT + PAD, Math.floor(i / COLS) * SLOT + PAD, SLOT - PAD * 2, SLOT - PAD * 2);
+      ctx.drawImage(tinted(img, FLORA[kind].tint), x0, y0, side, side);
       map.needsUpdate = true;
     };
     img.src = FLORA[kind].url;

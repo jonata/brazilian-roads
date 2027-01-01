@@ -19,6 +19,8 @@ import { forestWall, forestRoof, forestEdgePlants, clearedLand } from './amazon.
 import { buildAvenue } from './avenue.js';
 import { basilica } from './basilica.js';
 import { WALK, FACADE } from './avenuePlan.js';
+import { buildSertao } from './sertao.js';
+import { soilTone } from './caatinga.js';
 import { mound, moundTop, roadStrip } from './drape.js';
 
 const BILLBOARDS = {
@@ -85,7 +87,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   // Low quality keeps only the albedo: the extra lookups over the whole field cost weak GPUs most
   const maps = quality.surfaceMaps ? { normalMap: ground.normal, roughnessMap: ground.rough } : {};
   // the shoulders erode to bare earth (red laterite) for a few metres, ragged, then grass takes over
-  const terMat = wettable(new THREE.MeshStandardMaterial({ map: ground.map, ...maps, color: tint, roughness: 1, vertexColors: !!terrain.farm }), { puddles: false, macro: 0.55, gloss: 0.45, surf: photoSet('laterite').map, grey: sand, detile: !!terrain.farm && quality.surfaceMaps });
+  const terMat = wettable(new THREE.MeshStandardMaterial({ map: ground.map, ...maps, color: terrain.sertao ? new THREE.Color().setScalar(1 / lum(a)) : tint, roughness: 1, vertexColors: !!(terrain.farm || terrain.sertao) }), { puddles: false, macro: 0.55, gloss: 0.45, surf: photoSet('laterite').map, grey: sand, toned: !!terrain.sertao, detile: !!(terrain.farm || terrain.sertao) && quality.surfaceMaps });
   if (route.mountain) sinkIntoMist(terMat);
   const tcols = terrainColumns();
   for (let z = terrain.start - 100; z < terrain.end + 100; z += 200) {
@@ -94,7 +96,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(s.pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2));
-    const shoulder = new Float32Array((s.pos.length / 3) * 3), tone = terrain.farm && new Float32Array(s.pos.length);
+    const shoulder = new Float32Array((s.pos.length / 3) * 3), tone = (terrain.farm || terrain.sertao) && new Float32Array(s.pos.length);
     for (let i = 0; i < s.pos.length / 3; i++) {
       const t = Math.abs(tcols[i % tcols.length]) - ROAD_HALF, zz = s.pos[i * 3 + 2];
       const reach = 3 + 2.5 * (0.5 + 0.5 * Math.sin(zz * 0.09 + Math.sin(zz * 0.023) * 3));
@@ -102,12 +104,13 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
       const uu = tcols[i % tcols.length];
       if (route.avenue) shoulder[i * 3] = 0;
       if (terrain.clearings && Math.abs(uu) > 11 && terrain.forestEdge(Math.sign(uu), zz) > 20) shoulder[i * 3] = 0.8; // cleared and burnt
-      if (tone) {
+      if (terrain.sertao) { tone.set(soilTone(terrain, uu, zz), i * 3); shoulder[i * 3] *= 0.6 * (1 - Math.min(1, terrain.creek(uu, zz) * 2)); }
+      else if (tone) {
         const t = groundTone(terrain, uu, zz);
         tone.set(t.color, i * 3);
         shoulder[i * 3] = Math.max(shoulder[i * 3], t.bare, terrain.farm.gates.some(g => g.side === Math.sign(uu) && Math.abs(g.z - zz) < 2.2) && Math.abs(uu) < 58 ? 0.8 : 0); // and the track in through a gate
       }
-      if (terrain.padAt(uu, zz, 0.1)) shoulder[i * 3] = Math.max(shoulder[i * 3], sand ? 0.3 : 0.72); // beaten-earth yard
+      if (terrain.padAt(uu, zz, 0.1) && !terrain.padAt(uu, zz, 0.1).pan) shoulder[i * 3] = Math.max(shoulder[i * 3], sand ? 0.3 : 0.72); // beaten-earth yard
     }
     g.setAttribute('surf', new THREE.BufferAttribute(shoulder, 3));
     if (tone) g.setAttribute('color', new THREE.BufferAttribute(tone, 3));
@@ -136,7 +139,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   const sideKinds = {
     farm: [['mango', 0.22], ['cerrado', 0.1], ['ipe', 0.06], ['shrub', 0.14], ['palm', 0.06], ['', 0.15]],
     town: [['mango', 0.18], ['ipe', 0.08], ['shrub', 0.12], ['palm', 0.08], ['pole', 0.1]],
-    sertao: [['mandacaru', 0.18], ['xiquexique', 0.16], ['caatinga', 0.33], ['fence', 0.13], ['cerrado', 0.1]],
+    sertao: [['', 1]], // all of it is sertao.js
     jungle: [['jungle', 0.12], ['palm', 0.1], ['', 0.78]], // the few modelled trees; the forest itself is amazon.js
     carnival: [['palm', 0.6], ['pole', 0.4]], // the sobrado rows below are the town
     dunes: [['palm', 0.3], ['shrub', 0.35], ['fence', 0.2]], // the dunes below are the view
@@ -158,7 +161,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
         if (!k) continue;
         u = side * (terrain.forestEdge(side, zz) + 0.5 + rnd() * 2);
       }
-      if (!k || terrain.padAt(u, zz, 1.5) || cropAt(terrain, u, zz)) continue;
+      if (!k || terrain.creek(u, zz) || terrain.padAt(u, zz, 1.5) || cropAt(terrain, u, zz)) continue;
       if (route.mountain) {
         // above the rock face, or down the slope past the guard rail
         const wall = terrain.cliff(u, zz) > 0.1, room = ROAD_HALF + (wall ? ROCK + 6.5 : k === 'shrub' ? 3.2 : 6);
@@ -259,7 +262,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     const herd = [];
     for (let z = 60; z < terrain.length; z += 45 + rnd() * 60) {
       const u = (rnd() < 0.5 ? -1 : 1) * (18 + rnd() * 28), x = terrain.xAt(u, z);
-      if (cropAt(terrain, u, z - 5) || cropAt(terrain, u, z + 5) || terrain.padAt(u, z, 6)) continue;
+      if (cropAt(terrain, u, z - 5) || cropAt(terrain, u, z + 5) || terrain.padAt(u, z, 6) || [-6, 0, 6].some(d => terrain.creek(u, z + d))) continue;
       for (let n = 0, cnt = 1 + Math.floor(rnd() * 3); n < cnt; n++) {
         const zz = z + (rnd() - 0.5) * 8, xx = x + (rnd() - 0.5) * 8;
         herd.push({ x: xx, y: terrain.height(xx, zz) - 0.05, z: zz, rot: rnd() * 6.28, scale: 0.9 + rnd() * 0.25 });
@@ -267,6 +270,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
     }
     scatterGLB(group, props.zebu, herd, { height: 1.6, shadows: shadowsSmall, ...lod('zebu') });
   }
+  if (terrain.sertao) buildSertao(group, terrain, quality, rnd, terMat, lang);
   if (terrain.farm) {
     buildCountryside(group, terrain, quality, rnd, terMat);
     const names = lang === 'en' ? ['HOPE FARM (FOR SALE)', 'RANCH: THE COW HAS RIGHT OF WAY', 'FARM OF THE THIRD POTHOLE'] : ['FAZENDA ESPERANÇA (VENDE-SE)', 'SÍTIO A VACA TEM PREFERÊNCIA', 'FAZENDA TERCEIRO BURACO'];
@@ -333,6 +337,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   for (let i = 0; i < (route.mountain || route.avenue ? 0 : 4); i++) {
     let z = 90 + ((terrain.length - 120) * i) / 4 + rnd() * 40;
     while (terrain.farm?.gates.some(g => g.side > 0 && Math.abs(g.z - z) < 14)) z += 10; // not in front of a farm's gate
+    while (terrain.creeks?.some(c => Math.abs(c.z - z) < c.reach + 3) || terrain.padAt(ROAD_HALF + 5, z, 3)) z += 6; // nor in a creek
     const b = P.billboard(ads[(Math.floor(rnd() * ads.length) + i) % ads.length], i % 2 ? { bg: '#ffd23f', fg: '#1d3557' } : undefined);
     place(b, terrain, z, ROAD_HALF + 5);
     group.add(b);
@@ -600,6 +605,7 @@ function setPieces(group, terrain, rnd, props, theme, shadows) {
     side = -side;
     const h = terrain.heading(z), face = h + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
     const farm = !!terrain.farm; // everything stands on the road's side of the fence
+    if (terrain.creeks?.some(c => Math.abs(c.z - z) < c.reach + 6)) continue;
     const u0 = side * (ROAD_HALF + (farm ? 3.2 + rnd() : 4 + rnd() * 2));
     const kind = theme.roadside === 'jungle' ? (rnd() < 0.5 ? 'wreck' : 'stand') : ['borracharia', 'wreck', 'stand', 'borracharia'][Math.floor(rnd() * 4)];
     if (kind === 'borracharia') {

@@ -128,9 +128,10 @@ export const surfaceUniforms = { uWet: { value: 0 }, tPuddle: { value: null } };
 // asphalt strip of the road texture (u between 1/14 and 13/14), normalised by its mean colour.
 // `grey` keeps only the albedo's luminance (the material colour sets the hue).
 // `detile` lays the albedo down a second time, larger and turned, in patches: no visible repeat.
+// `toned` takes the hue from the vertex colours, the ground's albedo, and the scan's relief only.
 // `surf` (a texture) enables unpaved stretches: the geometry's `surf` attribute (x dirt, y mud,
 // 0..1, z wheel tracks) swaps the asphalt and its markings for photo earth, dry or dark and wet.
-export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08, detail = null, detailScale = 2.4, surf = null, grey = false, detile = false } = {}) {
+export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08, detail = null, detailScale = 2.4, surf = null, grey = false, detile = false, toned = false } = {}) {
   surfaceUniforms.tPuddle.value ||= puddleMask();
   material.onBeforeCompile = sh => {
     sh.uniforms.uWet = surfaceUniforms.uWet;
@@ -156,6 +157,10 @@ export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08,
           // the material colour gives the hue
           vec3 texel = diffuseColor.rgb / max(diffuse, vec3(1e-3));
           diffuseColor.rgb = diffuse * dot(texel, vec3(0.299, 0.587, 0.114));
+        }` : ''}
+        ${toned ? `{
+          // the vertex colour is the ground's own albedo, the scan only its light and shade
+          diffuseColor.rgb = diffuse * vColor.rgb * dot(diffuseColor.rgb / max(diffuse * vColor.rgb, vec3(1e-3)), vec3(0.2126, 0.7152, 0.0722));
         }` : ''}
         ${detail ? `{
           float strip = smoothstep(0.065, 0.08, vMapUv.x) * smoothstep(0.935, 0.92, vMapUv.x);
@@ -184,6 +189,6 @@ export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08,
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45, gPuddle);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, max(gPuddle, uWet * 0.5)));');
   };
-  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss + !!detail + detailScale + !!surf + grey + detile;
+  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss + !!detail + detailScale + !!surf + grey + detile + toned;
   return material;
 }

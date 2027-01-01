@@ -69,6 +69,7 @@ export class Terrain {
     this.wear = route.wear ?? 1; // how worn out the asphalt is (ruts, waves, broken edges)
     this.segments = [];   // {type:'dirt'|'mud'|'flood'|'obras', z0, z1}
     this.pads = [];       // level building plots: {side, u0, u1, z0, z1, y} (u as distance from the centerline)
+    this.creeks = null;   // dry creeks crossing under a sertão road (caatinga.js)
     this.bucket = new Map(); // z-bucket index of features for fast height lookup
     if (route.forest) this.plantForest(seed);
   }
@@ -226,6 +227,7 @@ export class Terrain {
         else y += m * (9 * smooth(RAIL + 0.6, 9, t) + Math.max(0, t - 9) * 0.8);
         y -= (1 - Math.abs(m)) * Math.max(0, t - 11) * 0.45; // the spur outside a bend falls away too
       }
+      if (this.creeks) y -= this.creek(u, z);
       return this.pads.length ? this.level(u, z, y) : y;
     }
     // road crown
@@ -275,6 +277,20 @@ export class Terrain {
       }
     }
     return y;
+  }
+
+  // How deep a dry creek has cut the ground at (u, z). The bed winds away from the road on both
+  // sides and dives under it in a culvert: road and shoulder stay whole.
+  creek(u, z) {
+    if (!this.creeks) return 0;
+    const au = Math.abs(u);
+    if (au < ROAD_HALF + 1.8) return 0;
+    for (const c of this.creeks) {
+      if (Math.abs(z - c.z) > c.reach) continue;
+      const mid = c.z + 6 * vnoise(u * 0.05, c.seed) * smooth(ROAD_HALF + 2, 26, au);
+      return c.depth * smooth(c.w, c.w * 0.35, Math.abs(z - mid)) * smooth(ROAD_HALF + 1.8, ROAD_HALF + 3, au);
+    }
+    return 0;
   }
 
   // Cut and fill for the building plots: flat inside, eased back into the slope around them.

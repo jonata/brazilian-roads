@@ -1,5 +1,6 @@
 // Grid sampling shared by the road/terrain meshes and the physics trimeshes.
 import { EDGE, WORLD_HALF, ROAD_HALF, RAIL, ROCK } from './terrain.js';
+import { PARAPET } from './caatinga.js';
 import { WALK } from './avenuePlan.js';
 import { groups, GROUP_GROUND } from '../vehicle/carPhysics.js';
 
@@ -95,6 +96,13 @@ export function buildGroundColliders(world, R, terrain, z0 = terrain.start, z1 =
     colliders.push(world.createCollider(R.ColliderDesc.trimesh(road.pos, road.idx, flags).setFriction(1).setCollisionGroups(g), body));
     const ter = sampleGrid(terrain, z, ze, 2.5, ts, { skipInner: true });
     colliders.push(world.createCollider(R.ColliderDesc.trimesh(ter.pos, ter.idx, flags).setFriction(0.9).setCollisionGroups(g), body));
+  }
+  // the rails of the bridges over the dry creeks
+  for (const c of terrain.creeks || []) if (c.z >= z0 && c.z < z1) for (const side of [-1, 1]) {
+    const h = terrain.heading(c.z), u = side * PARAPET;
+    colliders.push(world.createCollider(
+      R.ColliderDesc.cuboid(0.14, 0.9, c.w / Math.cos(h)).setTranslation(terrain.xAt(u, c.z), terrain.heightLocal(u, c.z) + 0.6, c.z)
+        .setRotation({ x: 0, y: Math.sin(h / 2), z: 0, w: Math.cos(h / 2) }).setFriction(0.3).setCollisionGroups(g), body));
   }
   // On a mountain road the rock and the guard rail do it, on either side of the asphalt. Low rails,
   // tall colliders: nobody goes over the edge.

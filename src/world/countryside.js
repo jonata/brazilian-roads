@@ -27,7 +27,7 @@ function cropMaterial() {
 }
 
 // Quads gathered per stretch of road.
-class Strips {
+export class Strips {
   constructor() { this.parts = new Map(); }
   // corners a, b (foot) and c, d (top, above b and a); `v`: row of the texture, `ua`, `ub`: along it
   quad(a, b, c, d, [v0, v1], ua, ub, dark, light) {
@@ -132,7 +132,7 @@ function pond(terrain, p) {
   return g;
 }
 
-const tint = (geo, hex) => {
+export const tint = (geo, hex) => {
   const g = geo.index ? geo.toNonIndexed() : geo, c = new THREE.Color(hex), a = new Float32Array(g.attributes.position.count * 3);
   for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i);
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv');
@@ -163,13 +163,13 @@ function termiteMound() {
 
 const FAR_COLS = [WORLD_HALF - 1.5, 76, 86, 100, 116, 134, 154, 176, 200, 228, 260, 295, FAR];
 
-function hills(terrain, material) {
+export function hills(terrain, material, { height = farHeight, tone = groundTone } = {}) {
   const out = [], dz = 10;
   for (const side of [-1, 1]) for (let z0 = terrain.start - 100; z0 < terrain.end + 100; z0 += 400) {
     const rowsN = 40, pos = [], uv = [], col = [], surf = [], idx = [], n = FAR_COLS.length;
     for (let r = 0; r <= rowsN; r++) for (let j = 0; j < n; j++) {
-      const z = z0 + r * dz, u = side * FAR_COLS[j], x = terrain.xAt(u, z), t = groundTone(terrain, j ? u : side * WORLD_HALF, z);
-      pos.push(x, farHeight(terrain, u, z) - (j ? 0 : 0.3), z);
+      const z = z0 + r * dz, u = side * FAR_COLS[j], x = terrain.xAt(u, z), t = tone(terrain, j ? u : side * WORLD_HALF, z);
+      pos.push(x, height(terrain, u, z) - (j ? 0 : 0.3), z);
       uv.push(x / 6, z / 6); col.push(...t.color); surf.push(t.bare, 0, 0);
       if (r < rowsN && j < n - 1) { const a = r * n + j, b = a + n; side > 0 ? idx.push(a, b, a + 1, a + 1, b, b + 1) : idx.push(a, a + 1, b, a + 1, b + 1, b); }
     }
