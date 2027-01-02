@@ -16,10 +16,86 @@ const SHOPS = [
 const NEON = [['HOTEL', '#ff4a6e'], ['BAR', '#ffb52e'], ['24 H', '#54e07a'], ['PIZZA', '#ff7a3c'], ['XEROX', '#66c8ff'], ['CHAVES', '#ffe14a']];
 let sheet = null;
 
+// Somebody standing (seen from the street, half against the light): w is the width of the shoulders.
+function figure(c, x, feet, h, { shirt = '#3a4a63', skin = '#7a5238', hair = '#1a1210', trousers = '#22252c', apron = null, turn = 0 } = {}) {
+  const u = h / 8, top = feet - h; // eight heads tall
+  c.fillStyle = trousers; c.beginPath(); c.moveTo(x - u * 0.85, feet - u * 4); c.lineTo(x + u * 0.85, feet - u * 4); c.lineTo(x + u * 0.95, feet); c.lineTo(x + u * 0.2, feet); c.lineTo(x, feet - u * 3.1); c.lineTo(x - u * 0.2, feet); c.lineTo(x - u * 0.95, feet); c.fill();
+  c.strokeStyle = skin; c.lineWidth = u * 0.5; c.lineCap = 'round'; c.beginPath(); // arms: one hangs, one reaches out
+  c.moveTo(x - u * 1.15, top + u * 2); c.lineTo(x - u * 1.35, top + u * 3.4); c.lineTo(x - u * 1.15, top + u * 4.5); c.moveTo(x + u * 1.15, top + u * 2); c.lineTo(x + u * 1.4, top + u * 3.2); c.lineTo(x + u * (1.2 + turn), top + u * (4.4 - Math.abs(turn) * 0.9)); c.stroke();
+  c.fillStyle = shirt; c.beginPath(); c.moveTo(x - u * 0.45, top + u * 1.35); c.quadraticCurveTo(x - u * 1.5, top + u * 1.5, x - u * 1.5, top + u * 2.9); c.lineTo(x - u * 0.95, top + u * 2.8); c.lineTo(x - u * 0.9, feet - u * 3.8); c.lineTo(x + u * 0.9, feet - u * 3.8); c.lineTo(x + u * 0.95, top + u * 2.8); c.lineTo(x + u * 1.5, top + u * 2.9); c.quadraticCurveTo(x + u * 1.5, top + u * 1.5, x + u * 0.45, top + u * 1.35); c.fill();
+  if (apron) { c.fillStyle = apron; c.fillRect(x - u * 0.7, top + u * 2.2, u * 1.4, u * 3); }
+  c.fillStyle = skin; c.fillRect(x - u * 0.25, top + u * 0.9, u * 0.5, u * 0.6); c.beginPath(); c.ellipse(x + u * 0.1 * turn, top + u * 0.62, u * 0.42, u * 0.55, 0, 0, 7); c.fill();
+  c.fillStyle = hair; c.beginPath(); c.ellipse(x - u * 0.08 * turn, top + u * 0.42, u * 0.47, u * 0.42, 0, 0, 7); c.fill();
+}
+
+// What can be seen through the door of each of the eight shops, painted in a W x H box: the same
+// strokes go on the daylight and on the glowing sheet, so the chance in it is its own.
+function interior(c, v, x, y, W, H) {
+  const r = mulberry32(4100 + v), R = (fill, a, b, w, h) => { c.fillStyle = fill; c.fillRect(x + a, y + b, w, h); };
+  const dot = (fill, a, b, rx, ry = rx) => { c.fillStyle = fill; c.beginPath(); c.ellipse(x + a, y + b, rx, ry, 0, 0, 7); c.fill(); };
+  const who = (a, h, o) => figure(c, x + a, y + H, h, o), of = list => list[Math.floor(r() * list.length)];
+  const room = (wall, floor, lamp = '#fffbe8') => {
+    const g = c.createLinearGradient(0, y, 0, y + H); g.addColorStop(0, wall[0]); g.addColorStop(1, wall[1]); c.fillStyle = g; c.fillRect(x, y, W, H);
+    c.fillStyle = floor; c.beginPath(); c.moveTo(x, y + H); c.lineTo(x + 26, y + H - 26); c.lineTo(x + W - 26, y + H - 26); c.lineTo(x + W, y + H); c.fill();
+    for (const a of [0.28, 0.72]) R(lamp, W * a - 26, 5, 52, 4);
+  };
+  const shelf = (a, b, w, color = '#8a6a48') => { R(color, a, b, w, 4); R('rgba(0,0,0,0.25)', a, b + 4, w, 3); };
+  const till = (a, b) => { R('#33383d', a, b - 13, 20, 13); R('#9fd0c0', a + 3, b - 11, 11, 5); };
+  if (v === 0) { // bakery: baskets of loaves, a glass case of cakes, the oven behind
+    room(['#e9c184', '#c08c4c'], '#7d5a38');
+    for (const b of [34, 62]) { shelf(14, b + 16, W - 92); for (let i = 0; i < 9; i++) { dot(of(['#b8742c', '#a5601f', '#c98a3c']), 24 + i * 15, b + 10, 9, 5); R('rgba(255,225,160,0.55)', 20 + i * 15, b + 7, 7, 1.5); } }
+    R('#55504a', W - 70, 26, 56, 62); R('#ff9a3c', W - 62, 38, 40, 15); R('#2a2622', W - 62, 62, 40, 15);
+    who(66, 128, { shirt: '#eee6d8', apron: '#ffffff', hair: '#f4f0e6' });
+    R('#6b452a', 8, 116, 138, 66); R('#dcecee', 12, 120, 130, 26); for (let i = 0; i < 8; i++) dot(of(['#f4dfe4', '#7a3f22', '#e9b95a', '#c5434f']), 23 + i * 15.5, 138, 6, 5); R('rgba(255,255,255,0.55)', 12, 120, 130, 3); till(112, 116);
+    who(184, 132, { shirt: '#a8443a', turn: -1.3 });
+  } else if (v === 1) { // pharmacy: white shelves of small boxes in rows, a green cross
+    room(['#eaf4f2', '#bccfcc'], '#93a5a2', '#ffffff');
+    for (let b = 24; b < 110; b += 21) { shelf(10, b + 15, W - 20, '#ffffff'); for (let i = 0; i < 30;) { const w = 2 + Math.floor(r() * 4), col = of(['#d8453e', '#3b7fc4', '#f3f3ee', '#3f9e68', '#e7b53a', '#f3f3ee']); for (let j = 0; j < w && i < 30; j++, i++) { R(col, 12 + i * 7, b + 4, 6, 11); R('rgba(255,255,255,0.6)', 13 + i * 7, b + 7, 4, 2); } } }
+    R('#0d8a48', W / 2 - 5, 18, 10, 30); R('#0d8a48', W / 2 - 15, 28, 30, 10);
+    who(150, 126, { shirt: '#f7f9f8', turn: 1 }); R('#dfe8e6', 84, 122, 138, 60); R('#0d8a48', 84, 122, 138, 7); till(96, 122);
+    who(44, 130, { shirt: '#d9a63a', trousers: '#3a4c70', turn: 1.3 });
+  } else if (v === 2) { // bar: bottles, a telly with the match on, a counter with stools
+    room(['#c98f42', '#8a5522'], '#4b2f1c', '#ffe2a0');
+    for (const b of [26, 54]) { shelf(12, b + 20, 122, '#5a3518'); for (let i = 0; i < 15; i++) { const col = of(['#2f6b2c', '#8a4a14', '#d9dccf', '#a11d1d', '#c9912a']); R(col, 15 + i * 8, b + 7, 5, 13); R(col, 16.5 + i * 8, b + 1, 2, 7); } }
+    R('#101216', W - 78, 18, 62, 38); R('#2f8f3f', W - 75, 21, 56, 32); R('#eef5ea', W - 48, 21, 1.5, 32); for (let i = 0; i < 6; i++) R(i % 2 ? '#ffe14a' : '#e8433a', W - 71 + r() * 48, 24 + r() * 24, 2.5, 4);
+    who(52, 126, { shirt: '#dfd8c8' }); R('#5f3616', 0, 116, 142, 66); R('#8f5826', 0, 113, 146, 6); for (const a of [30, 88, 104]) { R('#8a4a14', a, 97, 6, 16); R('#8a4a14', a + 2, 90, 2, 8); }
+    who(112, 118, { shirt: '#2f6fb0', turn: -1.2 }); R('#d7372c', 170, 138, 44, 4); R('#d7372c', 190, 142, 4, 40); who(206, 126, { shirt: '#e9e2c9', trousers: '#4a4438', turn: -1 });
+  } else if (v === 3) { // LAN house: rows of screens, heads in headphones
+    room(['#2b2f6e', '#151738'], '#101127', '#7f8bff');
+    for (const [b, n, k] of [[40, 5, 0.8], [88, 4, 1.05]]) {
+      for (let i = 0; i < n; i++) { const a = 14 + i * (W - 28) / n, w = 32 * k; R('#090a12', a, b, w + 4, 24 * k + 4); const col = of(['#4fc3ff', '#7cf29a', '#ff8a4a', '#c58bff']); R(col, a + 2, b + 2, w, 24 * k); R('rgba(10,20,50,0.55)', a + 2, b + 14 * k, w, 10 * k); R('#ffffff', a + 6, b + 6, 9 * k, 2); }
+      R('#3c2c55', 8, b + 30 * k, W - 16, 6);
+      for (let i = 0; i < n; i++) if (r() < 0.75) { const a = 14 + (i + 0.5) * (W - 28) / n, t = b + 30 * k; dot('#0d0b12', a, t, 8 * k, 10 * k); R('#e0443a', a - 10 * k, t - 2, 4 * k, 8 * k); R('#e0443a', a + 6 * k, t - 2, 4 * k, 8 * k); dot(of(['#26385f', '#5a2340', '#2d5140']), a, t + 26 * k, 17 * k, 18 * k); }
+    }
+  } else if (v === 4) { // butcher: white tiles, cuts hanging from the rail, a cold case
+    room(['#f2efec', '#cfc8c4'], '#a39a96', '#ffffff');
+    for (let i = 0; i < 16; i++) R('rgba(120,110,110,0.25)', i * 15, 0, 1, H); for (let j = 0; j < 12; j++) R('rgba(120,110,110,0.25)', 0, j * 15, W, 1);
+    R('#777d82', 10, 22, W - 20, 3); for (let i = 0; i < 8; i++) { const a = 26 + i * 25, h = 18 + r() * 12; R('#777d82', a, 24, 1.5, 9); dot(of(['#a32a2a', '#8c1f24', '#b9473f']), a, 32 + h * 0.6, 8, h * 0.62); dot('#f0d4c6', a + 3, 32 + h * 0.5, 2.5, h * 0.42); }
+    who(86, 126, { shirt: '#f4f1ee', apron: '#c33a34', hair: '#f4f1ee', turn: 0.8 }); R('#c9ced1', 6, 116, W - 60, 66); R('#f6fbfc', 10, 121, W - 68, 24); for (let i = 0; i < 9; i++) dot(of(['#a32a2a', '#c25a4c', '#8c1f24']), 24 + i * 17, 137, 8, 5);
+    who(200, 132, { shirt: '#46688f', turn: -1.3 });
+  } else if (v === 5) { // pastelaria: a menu board, the fryer and the cane press
+    room(['#ffdc8a', '#d99a3c'], '#8c5a2c');
+    R('#1f4a34', 12, 16, 112, 60); for (let i = 0; i < 6; i++) { R('#f2f0dc', 19, 23 + i * 8.5, 40 + r() * 20, 3); R('#ffd84a', 98, 23 + i * 8.5, 18, 3); }
+    R('#9aa1a5', W - 86, 76, 70, 44); R('#d6dadc', W - 86, 72, 70, 6); dot('#6f767a', W - 64, 62, 12); dot('#6f767a', W - 42, 62, 12); R('#a8c04a', W - 56, 30, 4, 30); R('#8fab38', W - 50, 26, 4, 34);
+    who(104, 126, { shirt: '#f0e9da', apron: '#d5392c' }); R('#c02c20', 4, 118, W - 60, 64); R('#ffe7b0', 4, 114, W - 56, 6); for (let i = 0; i < 6; i++) { c.fillStyle = '#d99a3a'; c.beginPath(); c.ellipse(x + 24 + i * 17, y + 114, 8, 7, 0, Math.PI, 0); c.fill(); }
+    who(198, 130, { shirt: '#3e7a52', turn: -1.3 });
+  } else if (v === 6) { // everything for 1,99: buckets, toys and brooms up to the ceiling
+    room(['#fff0c4', '#e3c98a'], '#a08a62', '#ffffff');
+    for (let i = 0; i < 9; i++) { const a = 16 + i * 25, col = of(['#e0403a', '#2f86d0', '#f0b52c', '#3fae5c', '#e05aa0']); R('#555', a, 8, 1, 8); if (i % 3) { dot(col, a, 24, 9); dot('rgba(255,255,255,0.5)', a - 3, 21, 2.5); } else { c.fillStyle = col; c.beginPath(); c.moveTo(x + a - 10, y + 16); c.lineTo(x + a + 10, y + 16); c.lineTo(x + a + 7, y + 33); c.lineTo(x + a - 7, y + 33); c.fill(); } }
+    for (const b of [44, 72, 100]) { shelf(10, b + 22, W - 20, '#d8d4c8'); for (let a = 13; a < W - 24;) { const w = 9 + r() * 13, h = 9 + r() * 12, col = of(['#e0403a', '#2f86d0', '#f0b52c', '#3fae5c', '#e05aa0', '#8a5cc0', '#f4f2ea']); R(col, a, b + 22 - h, w, h); R('rgba(255,255,255,0.35)', a + 2, b + 24 - h, w - 4, 2); a += w + 2; } }
+    R('#c8402f', 12, 134, 52, 48); R('#e3b23a', 72, 142, 46, 40); who(150, 128, { shirt: '#b13a78', trousers: '#39456a', hair: '#3a2012', turn: 1 }); who(204, 108, { shirt: '#f2c230', trousers: '#8a3040' });
+  } else { // barber: mirrors with lamps, a chair with a customer in a cape
+    room(['#dfe5ea', '#aab4bd'], '#6c6a68', '#ffffff');
+    for (let i = 0; i < 3; i++) { const a = 14 + i * 72; R('#5a4030', a, 20, 58, 66); R('#c3dbe6', a + 4, 24, 50, 58); c.fillStyle = 'rgba(255,255,255,0.5)'; c.beginPath(); c.moveTo(x + a + 10, y + 82); c.lineTo(x + a + 34, y + 24); c.lineTo(x + a + 44, y + 24); c.lineTo(x + a + 20, y + 82); c.fill(); R('#fff6d0', a + 6, 15, 46, 4); R('#4a3a30', a - 4, 92, 66, 6); for (let j = 0; j < 4; j++) R(of(['#3b7fc4', '#d8453e', '#f3f3ee', '#2c2c2c']), a + 6 + j * 11, 82, 5, 10); }
+    who(70, 130, { shirt: '#22252c', turn: 1.3 }); R('#1a1a1e', 104, 164, 30, 5); R('#8d9499', 116, 150, 6, 24); R('#a3231f', 98, 112, 46, 42); c.fillStyle = '#eef1f3'; c.beginPath(); c.moveTo(x + 108, y + 106); c.lineTo(x + 134, y + 106); c.lineTo(x + 146, y + 160); c.lineTo(x + 96, y + 160); c.fill(); dot('#8a5d40', 121, 96, 7.5, 10); dot('#1a1210', 121, 89, 8, 6);
+    who(200, 126, { shirt: '#c98a2c', turn: -0.6 });
+  }
+}
+
 function paintAtlas(quality) {
   if (sheet) return sheet;
   const k = quality.surfaceMaps ? 1 : 0.5, make = s => { const c = document.createElement('canvas'); c.width = AW * s; c.height = AH * s; const x = c.getContext('2d'); x.scale(s, s); return x; };
-  const a = make(k), e = make(k * 0.5), r = mulberry32(909);
+  const a = make(k), e = make(k * (quality.shadows > 1 ? 1 : 0.5)), r = mulberry32(909);
   e.fillStyle = '#000'; e.fillRect(0, 0, AW, AH);
   const both = (x, y, w, h, day, glow) => { a.fillStyle = day; a.fillRect(x, y, w, h); if (glow) { e.fillStyle = glow; e.fillRect(x, y, w, h); } };
   const grime = (x, y, w, h, n) => {
@@ -87,11 +163,10 @@ function paintAtlas(quality) {
     for (const c of [a, e]) { c.fillStyle = fg; c.font = '900 34px "Arial Narrow", Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(name, x + CW / 2, y + 38, CW - 28); }
     const inside = ['#ffdf9e', '#e9f6ff', '#ffc268', '#8fa8ff', '#ffe9e4', '#ffd98a', '#fff6d8', '#fff0d0'][v];
     both(x + 12, y + 74, CW - 24, 182, inside, inside);
-    // shelves, counter and customers against the light
     for (const c of [a, e]) {
-      for (let j = 0; j < 3; j++) { c.fillStyle = 'rgba(60,35,20,0.7)'; c.fillRect(x + 16, y + 112 + j * 34, CW - 32, 4); for (let i = 0; i < 22; i++) { c.fillStyle = `hsla(${r() * 360},70%,${28 + r() * 25}%,0.85)`; c.fillRect(x + 18 + i * 10, y + 112 + j * 34 - 8 - r() * 14, 7, 20 * r() + 6); } }
-      c.fillStyle = '#4a3020'; c.fillRect(x + 12, y + 212, CW * 0.55, 44);
-      for (let i = 0; i < 2; i++) { const px = x + 60 + i * 110 + r() * 26; c.fillStyle = '#120c0a'; c.beginPath(); c.arc(px, y + 142, 13, 0, 7); c.fill(); c.fillRect(px - 19, y + 156, 38, 100); }
+      c.save(); c.beginPath(); c.rect(x + 12, y + 74, CW - 24, 182); c.clip();
+      interior(c, v, x + 12, y + 74, CW - 24, 182);
+      c.restore();
       c.fillStyle = c === a ? '#3b3a38' : '#000'; c.fillRect(x + 6, y + 66, CW - 12, 9); c.fillRect(x + 4, y + 66, 9, 190); c.fillRect(x + CW - 13, y + 66, 9, 190);
     }
     const y2 = SHOP + 256; // rolling shutters, a wall, a garage, a church hall

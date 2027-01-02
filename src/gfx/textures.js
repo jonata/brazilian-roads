@@ -41,7 +41,7 @@ export function roadTexture(opts = {}) {
   const g = ctx.createLinearGradient(x(-6), 0, x(6), 0);
   g.addColorStop(0, '#3e3f42'); g.addColorStop(0.5, '#47484b'); g.addColorStop(1, '#3e3f42');
   ctx.fillStyle = g;
-  ctx.fillRect(x(-6), 0, x(6) - x(-6), H);
+  ctx.fillRect(opts.bare ? 0 : x(-6), 0, opts.bare ? W : x(6) - x(-6), H); // bare: the road's shader draws the ground beside it
   speckle(ctx, W, H, 9000, ['#2f3033', '#55565a', '#3a3b3e', '#5d5c58'], 2.2);
   // no patches here: anything in this texture repeats every 10 m, and a repeated dark blob reads
   // as a hole. Repairs are decals (track.js wearDecals).
@@ -74,9 +74,9 @@ export function roadTexture(opts = {}) {
   // grime over the paint (tyres polish the asphalt, dust settles)
   speckle(ctx, W, H, 1400, ['rgba(40,40,40,0.5)', 'rgba(70,70,68,0.4)'], 2);
   // shoulder: gravel to grass
-  speckle(ctx, x(-6), H, 2500, ['#6b5a3e', '#8e7b58', '#5a6b3a'], 3);
+  if (!opts.bare) speckle(ctx, x(-6), H, 2500, ['#6b5a3e', '#8e7b58', '#5a6b3a'], 3);
   ctx.save(); ctx.translate(x(6), 0);
-  speckle(ctx, W - x(6), H, 2500, ['#6b5a3e', '#8e7b58', '#5a6b3a'], 3);
+  if (!opts.bare) speckle(ctx, W - x(6), H, 2500, ['#6b5a3e', '#8e7b58', '#5a6b3a'], 3);
   ctx.restore();
   const t = tex(c);
   cache.set(key, t);

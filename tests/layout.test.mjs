@@ -2,7 +2,7 @@
 // the road itself is untouched by the plots, and no repair patch covers an open hole.
 import assert from 'node:assert/strict';
 import { Terrain, mulberry32, ROAD_HALF } from '../src/world/terrain.js';
-import { planLayout } from '../src/world/layout.js';
+import { planLayout, clearOfFish } from '../src/world/layout.js';
 import { sampleGrid, terrainColumns } from '../src/world/groundPhysics.js';
 import { ROUTES } from '../src/data/routes.js';
 
@@ -31,4 +31,16 @@ for (const route of ROUTES) for (const seed of [1, 7, 42]) {
 assert.ok(houses > 100, `only ${houses} houses`);
 // the pavement goes 0.35 m into the ground and stands 0.16 m above it
 assert.ok(worst < 0.1, `ground under a house is off by ${worst.toFixed(2)} m`);
+// distance markers and route signs keep clear of the sign that stands by a fishing pothole
+let moved = 0;
+for (const route of ROUTES.filter(r => r.mix.pothole_fish)) for (let seed = 1; seed <= 20; seed++) {
+  const t = new Terrain(route, seed); planLayout(t, route, mulberry32(seed));
+  const fish = t.features.filter(f => f.kind === 'pothole_fish');
+  for (let z = 200; z < t.length; z += 200) for (const side of [-1, 1]) {
+    const at = clearOfFish(t, z, side);
+    if (at !== z) moved++;
+    assert.ok(at - z <= 84 && !fish.some(f => (f.u >= 0 ? 1 : -1) === side && Math.abs(f.z - at) < 9), `${route.id} seed ${seed}: two signs at ${z}`);
+  }
+}
+assert.ok(moved > 10, `only ${moved} signs had to move: the rule is not at work`);
 console.log(`all layout checks passed (${houses} houses, worst ${worst.toFixed(3)} m)`);

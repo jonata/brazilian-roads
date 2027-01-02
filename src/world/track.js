@@ -5,6 +5,7 @@ import { sampleGrid, roadColumns, terrainColumns, roadPatch, ROAD_CHUNK } from '
 import { roadTexture, signTexture } from '../gfx/textures.js';
 import { scatter, scatterGLB, bakedModel, consolidate, mergePlain } from '../gfx/bake.js';
 import { asphaltMaps, photoSet, wettable, puddleMask, surfaceUniforms } from '../gfx/surfaces.js';
+import { clearOfFish } from './layout.js';
 import * as P from './props.js';
 import { naturalTree, araucaria } from './trees.js';
 import { FLORA, floraCard, clearIpes, clearBoards } from './flora.js';
@@ -58,7 +59,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   const asphalt = asphaltMaps();
   // scanned asphalt: relief and roughness tile every ~2 m, albedo grain is laid in world space
   const scan = photoSet('asphalt');
-  const roadMat = wettable(new THREE.MeshStandardMaterial({ map: roadTexture(), vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.55, color: 0xf7efe4, normalMap: scan.normal, roughnessMap: scan.rough, normalScale: new THREE.Vector2(1, 1) }), { macro: 0.18, detail: quality.surfaceMaps ? scan : null, surf: photoSet('laterite').map });
+  const roadMat = wettable(new THREE.MeshStandardMaterial({ map: roadTexture({ bare: true }), vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.55, color: 0xf7efe4, normalMap: scan.normal, roughnessMap: scan.rough, normalScale: new THREE.Vector2(1, 1) }), { macro: 0.18, detail: quality.surfaceMaps ? scan : null, surf: photoSet('laterite').map, edge: route.avenue ? { tint: new THREE.Color(0.5, 0.5, 0.52) } : theme.roadside === 'dunes' ? { tint: sandTint(theme), drift: 1 } : {} });
   for (const t of [scan.normal, scan.rough]) t.repeat.set(6, 4.5);
   const cols = roadColumns(quality.roadStep);
   const dz = quality.roadDz;
@@ -85,11 +86,12 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   const ch = (x, y) => THREE.MathUtils.clamp(0.5 * x / y + 0.5 * k, 0.45, 1.7);
   const sand = theme.roadside === 'dunes';
   // white sand from the laterite scan: its grey levels in the sand colour, brightness matched
-  const tint = sand ? g0.clone().multiplyScalar(1 / lum(a)) : new THREE.Color(ch(g0.r, a.r), ch(g0.g, a.g), ch(g0.b, a.b));
+  const tint = sand ? sandTint(theme) : new THREE.Color(ch(g0.r, a.r), ch(g0.g, a.g), ch(g0.b, a.b));
   // Low quality keeps only the albedo: the extra lookups over the whole field cost weak GPUs most
   const maps = quality.surfaceMaps ? { normalMap: ground.normal, roughnessMap: ground.rough } : {};
   // the shoulders erode to bare earth (red laterite) for a few metres, ragged, then grass takes over
-  const terMat = wettable(new THREE.MeshStandardMaterial({ map: ground.map, ...maps, color: terrain.sertao ? new THREE.Color().setScalar(1 / lum(a)) : tint, roughness: 1, vertexColors: !!(terrain.farm || terrain.sertao) }), { puddles: false, macro: 0.55, gloss: 0.45, surf: photoSet('laterite').map, grey: sand, toned: !!terrain.sertao, detile: !!(terrain.farm || terrain.sertao) && quality.surfaceMaps });
+  const terMat = wettable(new THREE.MeshStandardMaterial({ map: ground.map, ...maps, color: terrain.sertao ? new THREE.Color().setScalar(1 / lum(a)) : tint, roughness: 1, vertexColors: !!(terrain.farm || terrain.sertao) }), { puddles: false, macro: 0.55, gloss: 0.45, surf: photoSet('laterite').map, grey: sand, toned: !!terrain.sertao, ripples: sand, detile: !!(terrain.farm || terrain.sertao) && quality.surfaceMaps });
+  if (sand) terMat.userData.sand = g0.clone().multiplyScalar(0.74);
   if (route.mountain) sinkIntoMist(terMat);
   const tcols = terrainColumns();
   for (let z = terrain.start - 100; z < terrain.end + 100; z += 200) {
@@ -326,7 +328,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   route.signs.forEach((s, i) => {
     const z = 40 + ((terrain.length - 80) * (i + 0.5)) / route.signs.length;
     const sign = P.signPost(s[lang] || s.pt, { bg: '#1f6b3a', w: 3.6, h: 1.6 });
-    place(sign, terrain, z, -(ROAD_HALF + 1.6));
+    place(sign, terrain, clearOfFish(terrain, z, -1), -(ROAD_HALF + 1.6));
     group.add(sign);
     signs.push({ obj: sign, text: s });
   });
@@ -343,7 +345,7 @@ export function buildTrack(scene, terrain, route, quality, lang, props = {}, pro
   // distance markers
   for (let z = 200; z < terrain.length; z += 200) {
     const m = P.signPost(`${route.road} — km ${Math.round(z / 10)}`, { bg: '#f2f2f2', fg: '#111', w: 1.6, h: 0.6, poleH: 1 });
-    place(m, terrain, z, ROAD_HALF + 1.2);
+    place(m, terrain, clearOfFish(terrain, z, 1), ROAD_HALF + 1.2);
     group.add(m);
   }
 
@@ -487,6 +489,10 @@ function planDunes(terrain, rnd) {
   return list;
 }
 
+// White sand out of the red earth scan: what its grey levels are multiplied by. Kept below paper
+// white, so that the sun on it leaves room for ripples and the lee sides of the dunes.
+const sandTint = theme => { const a = photoSet('laterite').avg; return new THREE.Color(theme.ground).multiplyScalar(0.74 / (a.r * 0.2126 + a.g * 0.7152 + a.b * 0.0722)); };
+
 function landmark(kind, terrain, rnd, night, plan, ground) {
   const g = new THREE.Group();
   const L = terrain.length;
@@ -513,7 +519,7 @@ function landmark(kind, terrain, rnd, night, plan, ground) {
     g.userData.follow = { dx: -0.3, dz: 1.05, size: 450, drop: 122 };
   } else if (kind === 'dunes') {
     // dune fields beyond the shoulders, lagoons of rain water caught between them
-    const sand = flat(0xf2ead6, { roughness: 1 });
+    const sand = wettable(flat(0xffffff, { color: new THREE.Color(ground.userData.sand), roughness: 1 }), { puddles: false, macro: 0.2, gloss: 0.6, ripples: true });
     const water = new THREE.MeshStandardMaterial({ color: 0x2f8fb8, roughness: 0.08, metalness: 0.2 });
     const dunes = [], pools = [];
     for (const d of plan) {

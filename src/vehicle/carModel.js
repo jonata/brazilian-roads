@@ -855,6 +855,15 @@ export class CarModel {
   // Dents for imported models, in their shader: up to eight impacts (body space, metres, and a
   // strength) push the panels around them inward, crumple their shading and strip the paint to
   // primer, scratches and rust. Real hits replace the filler dents setWear adds for the damage level.
+  // Is this mesh the lamps themselves (most of it lies around them)? Only that part shatters: a
+  // broken lamp must not spill over the paint next to it.
+  isLampPart(o, objToBody) {
+    const lamps = [...this.lights.front, ...this.lights.rear].map(l => l.position), p = o.geometry.attributes.position, v = new THREE.Vector3(), step = Math.max(1, p.count >> 9);
+    let near = 0, all = 0;
+    for (let i = 0; i < p.count; i += step) { v.fromBufferAttribute(p, i).applyMatrix4(objToBody); all++; if (lamps.some(l => Math.abs(l.x - v.x) < 0.3 && Math.abs(l.y - v.y) < 0.24 && Math.abs(l.z - v.z) < 0.45)) near++; }
+    return near > all * 0.6;
+  }
+
   setupDents(scene) {
     this.dents = [];
     const U = (this.dentU = { uDents: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uWear: { value: 0 }, uNose: { value: this.d.len / 2 }, uSmashed: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) } });
@@ -865,7 +874,7 @@ export class CarModel {
       if (!o.isMesh || o.material.transparent || o.material.isMeshBasicMaterial || !o.material.isMeshStandardMaterial) return;
       const m = o.material;
       const objToBody = toBody.clone().multiply(o.matrixWorld);
-      const u = { ...U, uObjToBody: { value: objToBody }, uBodyToObj: { value: objToBody.clone().invert() } };
+      const u = { ...U, uLampGlass: { value: this.isLampPart(o, objToBody) ? 1 : 0 }, uObjToBody: { value: objToBody }, uBodyToObj: { value: objToBody.clone().invert() } };
       m.onBeforeCompile = sh => {
         Object.assign(sh.uniforms, u);
         sh.vertexShader = sh.vertexShader
@@ -895,14 +904,14 @@ export class CarModel {
               // the ends fold up, the doors less: somebody sits behind them
               gPush *= mix(0.1, 0.25, smoothstep(0.35, 0.65, abs(bp.z) / uNose)) * fold * smoothstep(-0.45, -0.1, bp.y) / max(1.0, length(gPush)); // wheels keep their place
               vec3 crumple = vec3(dNoise(bp * 5.0), dNoise(bp * 6.3 + 3.1), dNoise(bp * 5.7 + 7.7)) - 0.5;
-              objectNormal = normalize(objectNormal + normalize(mat3(uBodyToObj) * (crumple + 1e-4)) * length(crumple) * gDent * 2.1);
+              objectNormal = normalize(objectNormal + normalize(mat3(uBodyToObj) * (crumple + 1e-4)) * length(crumple) * gDent * mix(0.5, 2.1, smoothstep(0.1, 0.6, uWear)));
               vDent = gDent;
             }`)
           .replace('#include <begin_vertex>', `#include <begin_vertex>
             transformed += mat3(uBodyToObj) * gPush;`);
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>
-            uniform float uWear, uNose; uniform vec4 uSmashed[4]; varying vec3 vBp; varying float vDent;
+            uniform float uWear, uNose; uniform vec4 uSmashed[4]; uniform float uLampGlass; varying vec3 vBp; varying float vDent;
             float fHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
             float fNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
               return mix(mix(fHash(i), fHash(i + vec2(1, 0)), f.x), mix(fHash(i + vec2(0, 1)), fHash(i + vec2(1, 1)), f.x), f.y); }
@@ -914,11 +923,15 @@ export class CarModel {
               // paint gone along the folds of the blow, down to primer and then rust: broken
               // streaks that follow the noise's ridges, not a disc around the impact
               float ridge = 1.0 - abs(fNoise(vBp.zy * vec2(3.0, 7.0) + vBp.x * 4.0) * 2.0 - 1.0);
-              float strip = smoothstep(0.5, 0.7, ridge * (0.55 + patchN * 0.5) * smoothstep(0.2, 0.75, vDent) * 1.35);
-              vec3 primer = mix(vec3(0.3, 0.3, 0.29), vec3(0.24, 0.11, 0.05), smoothstep(0.4, 0.65, patchN));
+              // chips with crisp edges: a few at the first knock, whole flakes on a wreck
+              vec2 cq = vec2(vBp.z + vBp.x * 0.9, vBp.y * 1.4 + vBp.x * 0.35);
+              float chips = fNoise(cq * 17.0) * 0.45 + fNoise(cq * 43.0) * 0.3 + ridge * 0.35, bare = smoothstep(0.25, 0.9, vDent) * mix(0.3, 1.0, smoothstep(0.05, 0.6, uWear));
+              float lim = mix(1.05, 0.5, bare), soft = max(0.015, fwidth(chips));
+              float strip = smoothstep(lim, lim + soft, chips) * step(0.02, bare);
+              vec3 primer = mix(vec3(0.3, 0.3, 0.29), vec3(0.24, 0.11, 0.05), smoothstep(0.06, 0.2, chips - lim) * smoothstep(0.3, 0.6, uWear));
               float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
               float painted = smoothstep(0.004, 0.02, lum); // rubber and black trim have no paint to lose
-              diffuseColor.rgb *= 1.0 - 0.35 * smoothstep(0.1, 0.9, vDent); // grime settles in the creases
+              diffuseColor.rgb *= 1.0 - mix(0.06, 0.35, smoothstep(0.1, 0.6, uWear)) * smoothstep(0.1, 0.9, vDent); // grime settles in the creases
               diffuseColor.rgb = mix(diffuseColor.rgb, primer, strip * 0.85 * painted);
               // a few long scratches running back along the flanks, as wide as a pixel allows
               float across = vBp.y * 11.0 + fNoise(vec2(vBp.z * 1.3, vBp.y * 2.0)) * 1.6;
@@ -926,7 +939,7 @@ export class CarModel {
               float scratch = (1.0 - smoothstep(0.0, w, line)) * (0.03 / w) * smoothstep(0.5, 0.7, fNoise(vec2(vBp.z * 1.7 + 4.0, floor(across) * 3.7))) * smoothstep(0.08, 0.3, vDent);
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.59, 0.56), scratch * 0.6 * painted);
               // smashed lamps: a black hole with a jagged rim and a few bright shards left in it
-              for (int i = 0; i < 4; i++) if (uSmashed[i].w > 0.0 && abs(vBp.z - uSmashed[i].z) < 0.35) {
+              for (int i = 0; i < 4; i++) if (uLampGlass > 0.0 && uSmashed[i].w > 0.0 && abs(vBp.z - uSmashed[i].z) < 0.35) {
                 vec2 s = (vBp.xy - uSmashed[i].xy) * vec2(0.8, 1.15); float a = atan(s.y, s.x);
                 float rim = 0.1 + 0.014 * sin(a * 3.0 + 1.0) + 0.012 * sin(a * 8.0), hole = 1.0 - smoothstep(rim - 0.008, rim, length(s));
                 float shard = step(0.86, fNoise(s * 60.0 + 3.0)) + step(rim * (0.76 + 0.2 * abs(sin(a * 4.5))), length(s));

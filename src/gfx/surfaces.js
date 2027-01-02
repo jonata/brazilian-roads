@@ -131,7 +131,17 @@ export const surfaceUniforms = { uWet: { value: 0 }, tPuddle: { value: null } };
 // `toned` takes the hue from the vertex colours, the ground's albedo, and the scan's relief only.
 // `surf` (a texture) enables unpaved stretches: the geometry's `surf` attribute (x dirt, y mud,
 // 0..1, z wheel tracks) swaps the asphalt and its markings for photo earth, dry or dark and wet.
-export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08, detail = null, detailScale = 2.4, surf = null, grey = false, detile = false, toned = false } = {}) {
+// Wind ripples on sand: long wavering crests a hand apart, gone where they would be finer than a pixel.
+const RIPPLES = `
+  {
+    vec2 w = vWPos.xz; float bend = texture2D(tPuddle, w / 19.0).r * 9.0 + texture2D(tPuddle, w / 4.1).r * 1.6;
+    float ph = (w.x * 0.45 + w.y) * 22.0 + bend * 3.0, keep = 1.0 - smoothstep(0.4, 1.6, fwidth(ph));
+    float patchy = smoothstep(0.3, 0.6, texture2D(tPuddle, w / 27.0 + 0.3).r);
+    vec3 lean = (viewMatrix * vec4(0.45, 0.0, 1.0, 0.0)).xyz;
+    normal = normalize(normal + lean * (cos(ph) * 0.2 + cos(ph * 2.0) * 0.07) * keep * (0.35 + 0.65 * patchy));
+  }`;
+
+export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08, detail = null, detailScale = 2.4, surf = null, grey = false, detile = false, toned = false, edge = null, ripples = false } = {}) {
   surfaceUniforms.tPuddle.value ||= puddleMask();
   material.onBeforeCompile = sh => {
     sh.uniforms.uWet = surfaceUniforms.uWet;
@@ -141,11 +151,12 @@ export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08,
       sh.uniforms.uDetailAvg = { value: detail.avg };
     }
     if (surf) sh.uniforms.tSurf = { value: surf };
+    if (edge) { sh.uniforms.uEdge = { value: edge.tint || new THREE.Color(1, 1, 1) }; sh.uniforms.uDrift = { value: edge.drift || 0 }; }
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;${surf ? '\nattribute vec3 surf; varying vec3 vSurf;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;${surf ? '\nvSurf = surf;' : ''}`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nuniform float uWet;\nuniform sampler2D tPuddle;\nfloat gPuddle;${detail ? '\nuniform sampler2D tDetail;\nuniform vec3 uDetailAvg;' : ''}${surf ? '\nuniform sampler2D tSurf; varying vec3 vSurf;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nuniform float uWet;\nuniform sampler2D tPuddle;\nfloat gPuddle;${edge ? '\nuniform vec3 uEdge; uniform float uDrift;' : ''}${detail ? '\nuniform sampler2D tDetail;\nuniform vec3 uDetailAvg;' : ''}${surf ? '\nuniform sampler2D tSurf; varying vec3 vSurf;' : ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         ${detile ? `{
           vec3 again = texture2D(map, mat2(0.8, -0.6, 0.6, 0.8) * vWPos.xz / 15.0).rgb;
@@ -167,6 +178,21 @@ export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08,
           vec3 det = texture2D(tDetail, vWPos.xz / ${detailScale.toFixed(2)}).rgb / uDetailAvg;
           diffuseColor.rgb *= mix(vec3(1.0), clamp(det, 0.0, 2.0), strip);
         }` : ''}
+        ${edge ? `{
+          // the asphalt ends in a broken line: bites taken out of it, loose chunks beyond, then the
+          // earth (or sand, which drifts in over the paint) of the field next to it
+          float au = abs(vMapUv.x - 0.5) * 14.0, side = sign(vMapUv.x - 0.5) * 3.7;
+          float n1 = texture2D(tPuddle, vWPos.xz / 5.3 + side).r - 0.5, n2 = texture2D(tPuddle, vWPos.zx / 1.1 + side).r - 0.5, n3 = texture2D(tPuddle, vWPos.xz / 0.23).r - 0.5;
+          float over = au - 6.12 + n1 * 0.7 + n2 * 0.45 + n3 * 0.12 + uDrift * (0.15 + n1 * 1.6);
+          float soft = max(0.03, fwidth(au)) + uDrift * 0.16, ground = smoothstep(-soft, soft, over);
+          float chunk = smoothstep(0.17, 0.21, n3 + n2 * 0.35) * (1.0 - smoothstep(0.1, 0.55, over)) * (1.0 - uDrift);
+          vec3 soil = texture2D(tSurf, vWPos.xz / 3.2).rgb;
+          float l = dot(soil, vec3(0.2126, 0.7152, 0.0722));
+          soil = ${edge.tint ? 'true' : 'false'} ? uEdge * l : mix(soil, vec3(l) * vec3(1.25, 1.05, 0.8), 0.35) * 1.1 * uEdge;
+          diffuseColor.rgb *= 1.0 - 0.3 * smoothstep(-0.35, 0.0, over) * (1.0 - uDrift); // dust and damp along the lip
+          diffuseColor.rgb = mix(diffuseColor.rgb, soil * (0.85 + 0.5 * (n2 + 0.2)), ground * (1.0 - chunk));
+          roughnessFactor = mix(roughnessFactor, 0.97, ground);
+        }` : ''}
         ${surf ? `{
           vec3 earth = texture2D(tSurf, vWPos.xz / 3.2).rgb;${grey ? '\n          earth = vec3(dot(earth, vec3(0.299, 0.587, 0.114))) * vec3(1.5, 1.4, 1.2); // pale sand shoulders' : ''}
           float clump = texture2D(tPuddle, vWPos.xz / 7.0).r;
@@ -187,8 +213,8 @@ export function wettable(material, { puddles = true, macro = 0.25, gloss = 0.08,
         roughnessFactor = mix(roughnessFactor, ${gloss.toFixed(3)}, film * 0.75);
         roughnessFactor = mix(roughnessFactor, 0.02, gPuddle);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45, gPuddle);`)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, max(gPuddle, uWet * 0.5)));');
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, max(gPuddle, uWet * 0.5)));' + (ripples ? RIPPLES : ''));
   };
-  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss + !!detail + detailScale + !!surf + grey + detile + toned;
+  material.customProgramCacheKey = () => 'wettable' + puddles + macro + gloss + !!detail + detailScale + !!surf + grey + detile + toned + !!edge + !!edge?.tint + ripples;
   return material;
 }

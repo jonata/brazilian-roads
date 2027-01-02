@@ -283,7 +283,7 @@ export class Obstacles {
 
   buildAnimal(e, s) {
     const kind = s.type;
-    const mesh = (kind === 'cow' && this.glbModel('zebu', { height: 1.55 })) || this.riggedAnimal(kind, RIGGED_HEIGHT[kind]) || ANIMALS[kind]();
+    const mesh = (kind === 'cow' && this.glbModel('zebu', { height: 1.55 })) || this.riggedAnimal(kind, RIGGED_HEIGHT[kind]) || ANIMALS[kind](kind === 'goat' ? { coat: Math.floor(this.rnd() * 3) } : undefined);
     const sc = (this.route.scale || 1) > 1.5 && kind === 'cow' ? 1.6 : 1;
     mesh.scale.multiplyScalar(sc);
     e.kind = kind; e.mesh = mesh;

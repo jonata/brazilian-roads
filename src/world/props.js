@@ -246,25 +246,72 @@ function softQuad({ body, color, belly = color, head, muzzle, legLen, legR, legC
   return g;
 }
 
-// `far`: the same animal in a seventh of the triangles.
-export function goat({ far = false } = {}) {
-  coarse = far;
-  const g = softQuad({ body: [0.36, 0.42, 0.78], color: 0xe9e2d4, belly: 0xd8cdb8, head: [0.2, 0.24, 0.32], muzzle: [0.13, 0.13, 0.16], legLen: 0.46, legR: 0.045, legColor: 0x6b5a48 });
-  const h = g.userData.head;
-  h.position.y += 0.18; // goats hold their heads up
-  for (const sx of [-1, 1]) {
-    const horn = at(new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.022, far ? 3 : 6, far ? 4 : 10, Math.PI * 0.9), mat(0x4a4038, { roughness: 0.7 })), sx * 0.06, 0.12, -0.02, h);
-    horn.rotation.set(0, Math.PI / 2, -0.4);
-    const ear = at(blob(0.07, 0.025, 0.035, 0xd8cdb8), sx * 0.13, 0.05, 0.02, h);
-    ear.rotation.z = sx * -0.5;
+// A goat of the sertão: deep chest, tucked flank, a neck that rises from the shoulders, a long
+// roman-nosed face, swept-back horns, knees and hocks on thin legs. The coat is in the vertices.
+// `far`: the same animal in a fraction of the triangles.
+const GOAT_COATS = [
+  { base: 0xd9cfbd, patch: 0x6e4528, legs: 0x8a7660 }, { base: 0x7a4c2b, patch: 0x2a1c13, legs: 0x2e2118 }, { base: 0x35302c, patch: 0xcfc4b2, legs: 0x1f1b18 },
+];
+export function goat({ far = false, coat = 0 } = {}) {
+  const tones = GOAT_COATS[coat % GOAT_COATS.length], C = Object.fromEntries(Object.entries({ ...tones, hoof: 0x1d1814, horn: 0x5a4c3e, pink: 0x9a7468, eye: 0x120d08 }).map(([k, v]) => [k, new THREE.Color(v)]));
+  const c = new THREE.Color(), round = far ? 7 : 24;
+  const noise = (x, y, z) => Math.sin(x * 9 + z * 5 + 1.3) * Math.sin(z * 7 - y * 6 + 0.4) + 0.5 * Math.sin(x * 21 + y * 17 + z * 13);
+  const group = () => { const list = []; return { list, add(g, shade) {
+    g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv');
+    const p = g.attributes.position, col = [];
+    for (let i = 0; i < p.count; i++) { shade(p.getX(i), p.getY(i), p.getZ(i)); col.push(c.r, c.g, c.b); }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); list.push(g);
+  }, mesh() { const m = new THREE.Mesh(mergeGeometries(list), goatMat); m.castShadow = true; return m; } }; };
+  // a closed skin over sections [z, y, half width, half height] in order, ends pinched shut
+  const loft = (key, fine = far ? 1 : 4) => {
+    const sec = []; key.forEach((s, i) => { if (i) for (let j = 1; j <= fine; j++) { const t = j / fine, k = (1 - Math.cos(t * Math.PI)) / 2 * 0.4 + t * 0.6; sec.push(s.map((v, q) => key[i - 1][q] + (v - key[i - 1][q]) * (q ? k : t))); } else sec.push(s); });
+    const pos = [], idx = [], n = round;
+    sec.forEach(([z, y, w, h], i) => { for (let k = 0; k <= n; k++) { const a = k / n * Math.PI * 2; pos.push(Math.cos(a) * w, y + Math.sin(a) * h * (Math.sin(a) > 0 ? 0.92 : 1), z); } if (i) for (let k = 0; k < n; k++) { const a = (i - 1) * (n + 1) + k, b = a + n + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); } });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(idx); g.computeVertexNormals();
+    // one smooth skin: the first and last point of each ring are the same point
+    const N = g.attributes.normal; for (let i = 0; i < sec.length; i++) { const a = i * (n + 1), b = a + n, x = N.getX(a) + N.getX(b), y = N.getY(a) + N.getY(b), z = N.getZ(a) + N.getZ(b), l = Math.hypot(x, y, z) || 1; for (const q of [a, b]) N.setXYZ(q, x / l, y / l, z / l); }
+    return g;
+  };
+  const tube = (pts, r, seg = far ? 3 : 8, sides = far ? 4 : 8) => { // r(t): the radius along it
+    const curve = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), g = new THREE.TubeGeometry(curve, seg, 1, sides), p = g.attributes.position;
+    for (let i = 0; i <= seg; i++) { const o = curve.getPointAt(i / seg), k = r(i / seg); for (let j = 0; j <= sides; j++) { const q = i * (sides + 1) + j; p.setXYZ(q, o.x + (p.getX(q) - o.x) * k, o.y + (p.getY(q) - o.y) * k, o.z + (p.getZ(q) - o.z) * k); } }
+    return g;
+  };
+  const fur = (dy = 0, dz = 0) => (x, y, z) => { c.copy(C.base); const k = noise(x, y + dy, z + dz); if (k > 0.25) c.lerp(C.patch, Math.min(1, (k - 0.25) * 14)); c.multiplyScalar(0.8 + 0.25 * Math.min(1, Math.max(0, (y + dy - 0.45) / 0.35))); };
+  const g = new THREE.Group(), body = group();
+  body.add(loft([[-0.41, 0.69, 0.005, 0.005], [-0.4, 0.68, 0.07, 0.08], [-0.34, 0.655, 0.135, 0.15], [-0.22, 0.64, 0.155, 0.17], [-0.05, 0.605, 0.19, 0.205], [0.12, 0.605, 0.175, 0.205], [0.26, 0.63, 0.145, 0.19], [0.35, 0.67, 0.1, 0.14], [0.41, 0.69, 0.055, 0.08], [0.43, 0.7, 0.005, 0.005]]), fur());
+  g.add(body.mesh());
+  const at3 = (o, x, y, z) => { o.position.set(x, y, z); g.add(o); return o; };
+  // neck and head turn together about the withers
+  const head = group(), headG = at3(new THREE.Group(), 0, 0.72, 0.3);
+  head.add(tube([[0, -0.05, -0.04], [0, 0.1, 0.09], [0, 0.23, 0.15]], t => 0.105 - 0.045 * t, far ? 2 : 6, round), fur(0.72, 0.3));
+  const face = loft([[0.06, 0.285, 0.004, 0.004], [0.075, 0.285, 0.045, 0.05], [0.12, 0.285, 0.062, 0.068], [0.18, 0.268, 0.058, 0.064], [0.25, 0.24, 0.042, 0.05], [0.31, 0.215, 0.034, 0.04], [0.345, 0.2, 0.026, 0.03], [0.355, 0.197, 0.004, 0.004]]);
+  head.add(face, (x, y, z) => { c.copy(C.base); if (Math.abs(x) > 0.018 && z < 0.26) c.lerp(C.patch, 0.8); if (z > 0.33) c.lerp(C.pink, 0.6); });
+  for (const s of [-1, 1]) {
+    head.add(tube([[s * 0.028, 0.325, 0.105], [s * 0.042, 0.385, 0.075], [s * 0.065, 0.405, 0.015], [s * 0.092, 0.375, -0.035]], t => 0.02 * (1 - t * 0.8), far ? 3 : 10), (x, y, z) => c.copy(C.horn).multiplyScalar(0.85 + 0.2 * Math.sin((y - z) * 120)));
+    const ear = new THREE.SphereGeometry(1, far ? 5 : 10, far ? 3 : 6).scale(0.075, 0.014, 0.032).rotateZ(-s * 0.55).translate(s * 0.115, 0.275, 0.085);
+    head.add(ear, () => c.copy(C.patch).lerp(C.base, 0.25));
+    if (!far) { head.add(new THREE.SphereGeometry(0.0135, 8, 6).translate(s * 0.056, 0.293, 0.165), () => c.copy(C.eye)); head.add(new THREE.SphereGeometry(0.006, 6, 4).scale(1, 0.7, 1).translate(s * 0.014, 0.205, 0.347), () => c.copy(C.eye)); }
   }
-  at(new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.12, 6), mat(0x8a7a66)), 0, -0.16, 0.2, h).rotation.x = Math.PI; // beard
-  const tail = at(blob(0.03, 0.08, 0.03, 0xe9e2d4), 0, 0.46 + 0.42 * 0.7, -0.4, g);
-  tail.rotation.x = -0.6;
-  g.userData.tail = tail;
-  coarse = false;
+  head.add(new THREE.ConeGeometry(0.02, 0.1, far ? 4 : 7).rotateX(Math.PI - 0.1).translate(0, 0.145, 0.285), () => c.copy(C.patch)); // beard
+  headG.add(head.mesh());
+  g.userData.head = headG;
+  g.userData.legs = [[1, 0.25, 1], [-1, 0.25, 1], [1, -0.28, 0], [-1, -0.28, 0]].map(([s, z, fore]) => {
+    const leg = group(), pivot = at3(new THREE.Group(), s * 0.085, 0.58, z);
+    // thigh, knee (or the hock, bent back), shin and a cloven hoof
+    const pts = fore ? [[0, 0.03, 0], [0, -0.16, 0.012], [0, -0.3, 0.018], [0, -0.53, 0]] : [[0, 0.05, 0.02], [0, -0.14, 0.035], [0, -0.28, -0.055], [0, -0.53, -0.02]];
+    leg.add(tube(pts, t => (t < 0.4 ? 0.078 - 0.13 * t : 0.026) + 0.008 * Math.exp(-((t - (fore ? 0.56 : 0.6)) ** 2) * 160), far ? 4 : 12), (x, y) => { fur(0.58, z)(x, y, 0); c.lerp(C.legs, Math.min(1, Math.max(0, (-y - 0.15) * 6))); });
+    for (const k of far ? [0] : [-1, 1]) leg.add(new THREE.CylinderGeometry(far ? 0.026 : 0.014, far ? 0.032 : 0.019, 0.05, far ? 4 : 7).translate(k * 0.014, -0.553, pts[3][2] + 0.008), () => c.copy(C.hoof));
+    pivot.add(leg.mesh());
+    return pivot;
+  });
+  const tail = group(), tailG = at3(new THREE.Group(), 0, 0.73, -0.39);
+  tail.add(new THREE.SphereGeometry(1, far ? 4 : 8, far ? 3 : 6).scale(0.022, 0.065, 0.02).rotateX(-0.7).translate(0, 0.04, -0.03), () => c.copy(C.patch));
+  tailG.add(tail.mesh());
+  g.userData.tail = tailG;
   return g;
 }
+const goatMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, envMapIntensity: 0.6, side: THREE.DoubleSide });
 export function capybara() {
   // a barrel with a big blunt square-ish head, no visible neck, tiny ears and short legs
   const g = softQuad({ body: [0.6, 0.55, 1.05], color: 0x8a5d3b, belly: 0x9c7150, head: [0.34, 0.38, 0.46], muzzle: [0.3, 0.28, 0.2], legLen: 0.24, legR: 0.07, legColor: 0x6e4a2f });

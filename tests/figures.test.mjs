@@ -34,6 +34,14 @@ try {
   assert.ok(e.size.y > 1.2 && e.size.y < 1.7, `alien: ${e.size.y.toFixed(2)} m tall`);
   g.userData.rock(3); look(g);
 
+  const { goat } = await vite.ssrLoadModule('/src/world/props.js');
+  for (const coat of [0, 1, 2]) {
+    const g = goat({ coat }), near = look(g), far = look(goat({ coat, far: true })), box = new THREE.Box3().setFromObject(g);
+    assert.ok(near.tris < 9000 && far.tris < near.tris / 5, `goat: ${near.tris} triangles, ${far.tris} from afar`);
+    assert.ok(Math.abs(box.min.y) < 0.02 && near.size.y > 0.95 && near.size.y < 1.3, `goat: feet at ${box.min.y.toFixed(3)}, ${near.size.y.toFixed(2)} m tall`);
+    assert.ok(g.userData.legs.length === 4 && g.userData.head && g.userData.tail, 'the parts that move');
+  }
+
   const { floraCard, clearBoards } = await vite.ssrLoadModule('/src/world/flora.js');
   const land = new THREE.Group(), inst = new THREE.InstancedMesh(floraCard('taquara').children[0].geometry, new THREE.MeshBasicMaterial(), 4), m = new THREE.Matrix4();
   // on the board, in front of it, behind it, and far down the road

@@ -321,7 +321,7 @@ export function buildSertao(group, t, quality, rnd, ground, lang) {
     const u = (rnd() < 0.5 ? -1 : 1) * (LINE + 2 + rnd() * 9);
     for (let k = 0, n = 2 + Math.floor(rnd() * 4); k < n; k++) { const uu = u + (rnd() - 0.5) * 5, zz = z + (rnd() - 0.5) * 9; if (Math.abs(uu) > LINE + 0.8 && openAt(t, uu, zz, 1)) herd.push(spot(uu, zz, undefined, 0.75 + rnd() * 0.35)); }
   }
-  scatterGLB(group, bakedModel(P.goat(), { smooth: true }), herd, { shadows: high, grounded: false, chunk: 150, far: bakedModel(P.goat({ far: true }), { smooth: true }), lods: (group.userData.lods ||= []) });
+  for (const coat of [0, 1]) scatterGLB(group, bakedModel(P.goat({ coat }), { smooth: true }), herd.filter((_, i) => i % 2 === coat), { shadows: high, grounded: false, chunk: 150, far: bakedModel(P.goat({ far: true, coat }), { smooth: true }), lods: (group.userData.lods ||= []) });
 
   for (const [k, list] of Object.entries(plants)) scatterGLB(group, floraCard(k), list, { height: FLORA[k].height, shadows: false, chunk: STRETCH });
   const say = lang === 'en' ? ['DRY RIVER: NO SWIMMING', 'RESERVOIR (BRING YOUR OWN WATER)'] : ['RIO SECO: PROIBIDO NADAR', 'AÇUDE (TRAGA SUA ÁGUA)'];

@@ -53,10 +53,11 @@ export class Environment {
     scene.background = this.fogColor;
 
     const wild = this.night && route.forest; // no lamp for a hundred kilometres: more moon and stronger headlamps
-    this.hemiBase = wild ? 2.1 : this.night ? 1.1 : 0.2;
+    const dunes = !this.night && route.theme.roadside === 'dunes'; // light comes back up from the sand: shadows are pale violet, not sky blue
+    this.hemiBase = wild ? 2.1 : this.night ? 1.1 : dunes ? 0.75 : 0.2;
     // at night the route's near-black sky colour would light nothing: a cool moonlit blue-teal
     // keeps the road, the verges and the hazards readable
-    this.hemi = this.night ? new THREE.HemisphereLight(0x6f8ab8, 0x2a3326, this.hemiBase) : new THREE.HemisphereLight(th.sky, th.ground, this.hemiBase);
+    this.hemi = this.night ? new THREE.HemisphereLight(0x6f8ab8, 0x2a3326, this.hemiBase) : new THREE.HemisphereLight(dunes ? 0xe2b8b0 : th.sky, dunes ? 0xe8c9a0 : th.ground, this.hemiBase);
     scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(th.time === 'dusk' ? 0xffb070 : this.night ? 0xa3b2d6 : 0xffe9cc, (this.night ? 0.75 : 3.5) * Math.max(th.sun, this.night ? 0.5 : 0));
     this.sunDir = sunDirection(th);

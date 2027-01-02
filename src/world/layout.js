@@ -164,3 +164,11 @@ function placeOne(terrain, type, z, rnd, scale, spawns, lanePos) {
       spawns.push({ type, z, u: lanePos(), side: rnd() < 0.5 ? -1 : 1, seed: rnd() });
   }
 }
+
+// A flooded pothole with fish in it brings a sign of its own, on its side of the road: where another
+// sign meant for z goes instead, so that neither hides the other.
+export function clearOfFish(terrain, z, side) {
+  const taken = at => terrain.features.some(f => f.kind === 'pothole_fish' && (f.u >= 0 ? 1 : -1) === side && Math.abs(f.z - at) < 9);
+  for (let i = 0; i < 12 && taken(z); i++) z += 7;
+  return z;
+}

@@ -26,6 +26,8 @@
 //                        triangles centred in it, which get their own copy of the material; the rest is
 //                        what changes (linear RGB, alpha below 1 blends, both: true shows parts
 //                        modelled inside out) or "drop": true to cut them.
+//                        "panes": [{ node, box }]: glaze a window the model left open: the open edge
+//                        loop of that node lying inside box becomes a sheet of glass.
 //                        Materials named "lens..." stay coloured glass in the game (lamp lenses).
 //
 // `npm run assets -- zebu gol` rebuilds only the models whose file name contains one of the words
@@ -168,6 +170,43 @@ const finish = list => doc => {
       }
     }
   }
+};
+
+// Sidecar "panes": see the header. Edges used by a single triangle bound the hole; the loop is
+// filled from its middle, which bulges no more than the frame does.
+const glaze = panes => doc => {
+  const root = doc.getRoot(), buffer = root.listBuffers()[0], pos = [], nor = [];
+  for (const { node, box, name } of panes) {
+    const n = root.listNodes().find(x => x.getName() === node), W = n.getWorldMatrix(), ids = new Map(), P = [], edges = new Map(), v = [0, 0, 0];
+    for (const prim of n.getMesh().listPrimitives()) {
+      const a = prim.getAttribute('POSITION'), id = Array.from({ length: a.getCount() }, (_, i) => {
+        a.getElement(i, v); const p = [0, 1, 2].map(j => W[j] * v[0] + W[4 + j] * v[1] + W[8 + j] * v[2] + W[12 + j]), k = p.map(x => Math.round(x * 2000)).join();
+        if (!ids.has(k)) { ids.set(k, P.length); P.push(p); } return ids.get(k);
+      });
+      const ix = prim.getIndices()?.getArray() || id.map((_, i) => i);
+      for (let i = 0; i < ix.length; i += 3) for (let j = 0; j < 3; j++) { const p = id[ix[i + j]], q = id[ix[i + (j + 1) % 3]]; if (p !== q) { const k = Math.min(p, q) + '_' + Math.max(p, q); edges.set(k, (edges.get(k) || 0) + 1); } }
+    }
+    const next = new Map(), link = (p, q) => next.set(p, [...(next.get(p) || []), q]), inside = p => p.every((x, j) => x >= box[j] && x <= box[j + 3]);
+    for (const [k, c] of edges) if (c === 1) { const [p, q] = k.split('_').map(Number); link(p, q); link(q, p); }
+    // the longest loop that lies wholly inside the box
+    const seen = new Set(); let loop = [];
+    for (const start of next.keys()) {
+      if (seen.has(start)) continue;
+      const piece = [start]; seen.add(start);
+      for (let i = 0; i < piece.length; i++) for (const q of next.get(piece[i])) if (!seen.has(q)) { seen.add(q); piece.push(q); }
+      if (piece.length <= loop.length || !piece.every(q => inside(P[q]) && next.get(q).length === 2)) continue;
+      loop = [start]; for (let prev = -1, cur = start; ;) { const to = next.get(cur).find(q => q !== prev); if (to === start || loop.length > piece.length) break; loop.push(to); prev = cur; cur = to; }
+    }
+    if (loop.length < 8) throw new Error(`pane ${name || node}: no open loop in its box`);
+    const mid = [0, 1, 2].map(j => loop.reduce((t, q) => t + P[q][j], 0) / loop.length), sum = [0, 0, 0], sub = (p, q) => p.map((x, j) => x - q[j]), cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    loop.forEach((q, i) => cross(sub(P[q], mid), sub(P[loop[(i + 1) % loop.length]], mid)).forEach((x, j) => { sum[j] += x; }));
+    const len = Math.hypot(...sum), out = sum.reduce((t, x, j) => t + x * (mid[j] - [0, 0.8, 0][j]), 0) < 0 ? -1 : 1, N = sum.map(x => x / len * out);
+    loop.forEach((q, i) => { const t = [mid, P[q], P[loop[(i + 1) % loop.length]]]; for (const p of out > 0 ? t : [t[0], t[2], t[1]]) { pos.push(...p); nor.push(...N); } });
+  }
+  const acc = list => doc.createAccessor().setType('VEC3').setArray(new Float32Array(list)).setBuffer(buffer);
+  const glass = doc.createMaterial('window_glass').setBaseColorFactor([0.05, 0.07, 0.08, 0.4]).setAlphaMode('BLEND').setRoughnessFactor(0.05).setMetallicFactor(0.2).setDoubleSided(true);
+  const prim = doc.createPrimitive().setAttribute('POSITION', acc(pos)).setAttribute('NORMAL', acc(nor)).setMaterial(glass);
+  root.listScenes()[0].addChild(doc.createNode('panes').setMesh(doc.createMesh('panes').addPrimitive(prim)));
 };
 
 // Some downloads ship their showroom (a 30 m floor, backdrops, lamps) with the car: the
@@ -375,7 +414,7 @@ const sloppy = (maxTris, error) => async doc => {
   console.log(`  sloppy ${n | 0} -> ${triangles(doc) | 0}`);
 };
 
-async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshes = true, clips = null, merge = false, maxTris = Infinity, keepBox = null, fold = null, rotate = null, below = 0, dropBox = null, recolor = null, fixes = null, car = false, paint = undefined, simplifyError = 0.008 } = {}) {
+async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshes = true, clips = null, merge = false, maxTris = Infinity, keepBox = null, fold = null, rotate = null, below = 0, dropBox = null, recolor = null, panes = null, fixes = null, car = false, paint = undefined, simplifyError = 0.008 } = {}) {
   let src = inFile;
   if (/\.fbx$/i.test(inFile)) src = fbx2glb(inFile);
   const doc = await io.read(src);
@@ -395,6 +434,7 @@ async function optimize(inFile, outFile, { maxTex = 1024, lod = false, keepMeshe
     ...(below ? [dropBelow(below)] : []),
     ...(dropBox ? [dropInside(dropBox)] : []),
     ...(recolor ? [recolour(recolor)] : []),
+    ...(panes ? [glaze(panes)] : []),
     ...(fixes ? [finish(fixes)] : []),
     ...(merge ? mergeParts() : []),
     dedup(), prune(), weld(), resample(),
@@ -432,7 +472,7 @@ async function main() {
     const rel = `assets/${vid ? 'vehicles' : 'props'}/${vid || name.replace(/\.[^.]+$/, '')}.glb`;
     try {
       const c = credits(f);
-      const size = await optimize(f, path.join(ROOT, 'public', rel), { lod: true, maxTex: 1024, merge: true, maxTris: c?.maxTris || (vid ? 35000 : 5000), keepBox: c?.keepBox || null, fold: c?.fold || null, rotate: c?.rotate || null, below: c?.dropBelow || 0, dropBox: c?.dropBox || null, recolor: c?.recolor || null, fixes: c?.finish || null, car: !!vid, paint: vid ? (c?.paint || null) : undefined, simplifyError: c?.simplifyError || (vid ? 0.008 : 0.04) });
+      const size = await optimize(f, path.join(ROOT, 'public', rel), { lod: true, maxTex: 1024, merge: true, maxTris: c?.maxTris || (vid ? 35000 : 5000), keepBox: c?.keepBox || null, fold: c?.fold || null, rotate: c?.rotate || null, below: c?.dropBelow || 0, dropBox: c?.dropBox || null, recolor: c?.recolor || null, panes: c?.panes || null, fixes: c?.finish || null, car: !!vid, paint: vid ? (c?.paint || null) : undefined, simplifyError: c?.simplifyError || (vid ? 0.008 : 0.04) });
       // sidecar extras: "yaw" turns a model that faces backwards (degrees), "tint" repaints the body
       if (vid) manifest.vehicles[vid] = { file: rel, ...(c?.yaw ? { yaw: c.yaw } : {}), ...(c?.tint ? { tint: c.tint, paint: c.paint } : {}), ...(c?.wheels === false ? { wheels: false } : {}), ...(c?.shift ? { shift: c.shift } : {}) }; else manifest.props[path.basename(rel, '.glb')] = { file: rel };
       console.log(`✓ ${path.basename(f)} → ${rel} (${kb(size)})`);

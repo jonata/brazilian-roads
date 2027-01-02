@@ -87,7 +87,7 @@ const CLIP_ALIASES = {
 const GESTURES = {
   wave: (t, s) => ({ r: [-0.42 + s(t * 7) * 0.1, 1.78, 0.22], tilt: [0, s(t * 7) * 0.35] }),
   offer: (t, s) => ({ r: [-0.34 + s(t * 1.7) * 0.05, 1.62 + s(t * 3) * 0.05, 0.42] }),
-  show: (t, s) => ({ r: [-0.26 + s(t * 1.3) * 0.08, 1.12 + s(t * 2.6) * 0.03, 0.42] }),
+  show: (t, s) => ({ r: [-0.32 + s(t * 1.3) * 0.06, 1.08 + s(t * 2.6) * 0.03, 0.36] }),
   hold: () => ({ r: [-0.3, 1.18, 0.36] }),
   // stop (arm straight up), then wave the traffic on across the chest
   signal: (t, s) => { const k = THREE.MathUtils.smoothstep(Math.sin(t * 1.2), -0.25, 0.25); return { r: [-0.32 - 0.25 * (1 - k), 1.92 * k + (1.35 + s(t * 6) * 0.1) * (1 - k), 0.12 + 0.35 * (1 - k)], l: [0.42, 1.36, 0.42], tilt: [0, 0.9 * (1 - k)] }; },
@@ -407,7 +407,7 @@ function addAccessory(c, role, rand, opts) {
     const product = opts.product || pick(['water', 'biscoito', 'charger'], rand);
     if (product === 'water') { hold(waterBottle(), [0, 0.02, 0.03], 0.42, 1.3, 0.2); c.wearOn?.('spine_02', coolerBox(), [0.33, 0.92, 0.06]); }
     else if (product === 'biscoito') hold(biscuitBag(), [0, -0.3, 0.06], 0.42, 1.2, 0.2);
-    else hold(chargerBoard(), [0, -0.3, 0.05], 0.3, 1.0, 0.3);
+    else hold(chargerBoard(), [0, 0.06, 0], 0.3, 1.0, 0.3);
     ex.userData.product = product;
   } else if (role === 'performer' && opts.kind !== 'dancer') {
     ex.userData.balls = [];
